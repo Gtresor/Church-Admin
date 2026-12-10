@@ -3,9 +3,12 @@
 <div class="pg-page">
 
 <div class="pg-card mb-3" style="border-left:4px solid #667eea;">
-  <div>
-    <h4 class="mb-0" style="color:#1a202c;font-weight:700;">Users Management</h4>
-    <div class="pg-gradient-accent"></div>
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <div>
+      <h4 class="mb-0" style="color:#1a202c;font-weight:700;">Users Management</h4>
+      <div class="pg-gradient-accent"></div>
+    </div>
+    <a href="{% url 'admin_user_create' %}" class="pg-btn-primary">+ Create Account</a>
   </div>
 </div>
 
@@ -29,6 +32,7 @@
         <option value="all" {% if role == 'all' %}selected{% endif %}>All Roles</option>
         <option value="superuser" {% if role == 'superuser' %}selected{% endif %}>Superuser</option>
         <option value="staff" {% if role == 'staff' %}selected{% endif %}>Staff</option>
+        <option value="pastor" {% if role == 'pastor' %}selected{% endif %}>Pastor</option>
         <option value="member" {% if role == 'member' %}selected{% endif %}>Member</option>
       </select>
     </div>
@@ -93,6 +97,8 @@
             <span class="pg-avatar-chip">
               {% if item.is_staff and item.admin_profile.profile_photo %}
                 <img src="{{ item.admin_profile.profile_photo.url }}" alt="{{ item.username }} photo">
+              {% elif not item.is_staff and item.officiant_profile.profile_photo %}
+                <img src="{{ item.officiant_profile.profile_photo.url }}" alt="{{ item.username }} photo">
               {% elif not item.is_staff and item.member_account.profile_photo %}
                 <img src="{{ item.member_account.profile_photo.url }}" alt="{{ item.username }} photo">
               {% else %}
@@ -103,6 +109,7 @@
           <td style="font-weight:600;">{{ item.username }}</td>
           <td>
             {% if item.member_account %}{{ item.member_account.person }}
+            {% elif item.officiant_profile %}{{ item.officiant_profile }}
             {% elif item.first_name or item.last_name %}{{ item.first_name|default:'' }} {{ item.last_name|default:'' }}
             {% else %}-{% endif %}
           </td>
@@ -110,8 +117,9 @@
           <td>{% if item.member_account %}{{ item.member_account.person }}{% else %}-{% endif %}</td>
           <td>
             {% if item.is_superuser %}<span class="pg-status-badge" style="background:#fee2e2;color:#991b1b;margin-right:4px;">Superuser</span>{% endif %}
-            {% if item.is_staff %}<span class="pg-status-badge" style="background:#dbeafe;color:#1e40af;">Staff</span>
-            {% else %}<span class="pg-status-badge" style="background:#f3f4f6;color:#4b5563;">Member</span>{% endif %}
+            {% if item.is_staff %}<span class="pg-status-badge" style="background:#dbeafe;color:#1e40af;margin-right:4px;">Staff</span>{% endif %}
+            {% if item.officiant_profile %}<span class="pg-status-badge" style="background:#ede9fe;color:#5b21b6;margin-right:4px;">Pastor</span>{% endif %}
+            {% if item.member_account %}<span class="pg-status-badge" style="background:#f3f4f6;color:#4b5563;">Member</span>{% endif %}
           </td>
           <td>
             {% if item.is_active %}
@@ -120,16 +128,28 @@
               <span class="pg-status-badge pg-status-inactive">Inactive</span>
             {% endif %}
           </td>
-          <td>
-            <div class="d-flex gap-2">
-              <a href="{% url 'admin_user_edit' item.id %}" class="pg-btn-outline pg-btn-sm">Manage</a>
-              {% if item.id != request.user.id %}
-              <form method="post" action="{% url 'admin_user_toggle_active' item.id %}" class="user-toggle-form" data-username="{{ item.username }}" data-action-label="{% if item.is_active %}deactivate{% else %}activate{% endif %}">
-                {% csrf_token %}
-                <button type="button" class="{% if item.is_active %}pg-btn-danger{% else %}pg-btn-success{% endif %} pg-btn-sm open-user-toggle-modal">{% if item.is_active %}Deactivate{% else %}Activate{% endif %}</button>
-              </form>
-              {% endif %}
+          <td class="text-end">
+            {% if request.user.is_superuser or not item.is_staff or item.id == request.user.id %}
+            <div class="dropdown">
+              <button class="pg-btn-outline pg-btn-sm dropdown-toggle" type="button" data-bs-toggle="dropdown"
+                      data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false">Actions</button>
+              <ul class="dropdown-menu dropdown-menu-end">
+                <li><a class="dropdown-item" href="{% url 'admin_user_edit' item.id %}">Manage</a></li>
+                {% if item.id != request.user.id %}
+                <li>
+                  <form method="post" action="{% url 'admin_user_toggle_active' item.id %}" class="user-toggle-form" data-username="{{ item.username }}" data-action-label="{% if item.is_active %}deactivate{% else %}activate{% endif %}">
+                    {% csrf_token %}
+                    <button type="button" class="dropdown-item{% if not item.is_active %} text-success{% endif %} open-user-toggle-modal">{% if item.is_active %}Deactivate{% else %}Activate{% endif %}</button>
+                  </form>
+                </li>
+                <li><hr class="dropdown-divider"></li>
+                <li><a class="dropdown-item text-danger" href="{% url 'admin_user_delete' item.id %}">Delete&hellip;</a></li>
+                {% endif %}
+              </ul>
             </div>
+            {% else %}
+            <span style="font-size:0.78rem;color:#a0aec0;" title="Only a system administrator can change admin accounts">Admin account</span>
+            {% endif %}
           </td>
         </tr>
       {% empty %}

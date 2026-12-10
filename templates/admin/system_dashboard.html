@@ -1,0 +1,130 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="pg-page">
+
+<!-- Header -->
+<div class="pg-card mb-4" style="border-left:4px solid #0f172a;">
+  <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
+    <div>
+      <h3 class="mb-0" style="color:#1a202c;font-weight:700;">System Dashboard</h3>
+      <div class="pg-gradient-accent"></div>
+      <p class="mb-0 mt-1" style="color:#718096;font-size:0.88rem;">Accounts, access, sign-in security, configuration and backups. Church work is on the <a href="{% url 'admin_dashboard' %}">Church Dashboard</a>.</p>
+    </div>
+    <div class="d-flex flex-column align-items-end gap-2">
+      <span class="pg-status-badge" style="background:#0f172a;color:#fff;">System Administrator</span>
+      <span style="font-size:0.8rem;color:#a0aec0;">{% now "N j, Y" %}</span>
+    </div>
+  </div>
+  <div class="d-flex flex-wrap gap-2 mt-3 pt-3" style="border-top:1px solid #e8eef7;">
+    <a href="{% url 'admin_user_create' %}" class="pg-btn-primary pg-btn-sm">+ Create account</a>
+    <a href="{% url 'admin_user_list' %}" class="pg-btn-outline pg-btn-sm">Accounts</a>
+    <a href="{% url 'system_login_history' %}" class="pg-btn-outline pg-btn-sm">Sign-in history</a>
+    <a href="{% url 'admin_deleted_records' %}" class="pg-btn-outline pg-btn-sm">Deleted records</a>
+    <form method="post" action="{% url 'system_backup' %}" class="d-inline">
+      {% csrf_token %}
+      <button class="pg-btn-outline pg-btn-sm">Back up now</button>
+    </form>
+    <a href="{% url 'admin_dashboard' %}" class="pg-btn-outline pg-btn-sm ms-auto">Church Dashboard &rarr;</a>
+  </div>
+</div>
+
+<!-- Stat cards -->
+<div class="row row-cols-2 row-cols-md-4 g-3 mb-4">
+  {% with s=stats %}
+  <div class="col"><a href="{% url 'admin_user_list' %}?status=active" class="text-decoration-none"><div class="pg-card h-100">
+    <div class="sys-label">Active accounts</div>
+    <div class="sys-number">{{ s.active_accounts }}</div>
+    <div class="sys-sub">{{ s.members }} members &middot; {{ s.pastors }} pastors &middot; {{ s.inactive_accounts }} inactive</div>
+  </div></a></div>
+  <div class="col"><a href="{% url 'admin_user_list' %}?role=staff" class="text-decoration-none"><div class="pg-card h-100">
+    <div class="sys-label">Admin access</div>
+    <div class="sys-number">{{ s.superusers|add:s.staff }}</div>
+    <div class="sys-sub">{{ s.superusers }} superuser{{ s.superusers|pluralize }} &middot; {{ s.staff }} church staff</div>
+  </div></a></div>
+  <div class="col"><a href="{% url 'system_login_history' %}?result=success&days=1" class="text-decoration-none"><div class="pg-card h-100">
+    <div class="sys-label">Sign-ins today</div>
+    <div class="sys-number">{{ s.logins_today }}</div>
+    <div class="sys-sub">Successful sign-ins since midnight</div>
+  </div></a></div>
+  <div class="col"><a href="{% url 'system_login_history' %}?result=failed&days=1" class="text-decoration-none"><div class="pg-card h-100" {% if s.failed_24h %}style="border-left:4px solid #dc2626;"{% endif %}>
+    <div class="sys-label">Failed sign-ins (24h)</div>
+    <div class="sys-number" {% if s.failed_24h %}style="color:#dc2626;"{% endif %}>{{ s.failed_24h }}</div>
+    <div class="sys-sub">Wrong username or password</div>
+  </div></a></div>
+  {% endwith %}
+</div>
+
+<!-- Who has admin access -->
+<div class="pg-card mb-4">
+  <div class="pg-section-title">Who has admin access
+    <span style="font-size:0.78rem;color:#a0aec0;font-weight:400;margin-left:auto;">Review this list regularly: remove access from anyone who no longer serves.</span>
+  </div>
+  <div class="table-responsive">
+    <table class="pg-table">
+      <thead><tr><th>Username</th><th>Name</th><th>Role</th><th>Email</th><th>Last sign-in</th><th>Status</th><th></th></tr></thead>
+      <tbody>
+      {% for admin in admins %}
+        <tr class="{% if not admin.is_active %}pg-muted-row{% endif %}">
+          <td style="font-weight:600;">{{ admin.username }}{% if admin.id == request.user.id %} <span style="color:#a0aec0;font-weight:400;">(you)</span>{% endif %}</td>
+          <td>{{ admin.get_full_name|default:"-" }}</td>
+          <td>{% if admin.is_superuser %}<span class="pg-status-badge" style="background:#fee2e2;color:#991b1b;">Superuser</span>{% else %}<span class="pg-status-badge" style="background:#dbeafe;color:#1e40af;">Church staff</span>{% endif %}</td>
+          <td>{{ admin.email|default:"-" }}</td>
+          <td>{% if admin.last_login %}{{ admin.last_login|date:"d M Y H:i" }}{% else %}<span style="color:#a0aec0;">Never</span>{% endif %}</td>
+          <td>{% if admin.is_active %}<span class="pg-status-badge pg-status-active">Active</span>{% else %}<span class="pg-status-badge pg-status-inactive">Inactive</span>{% endif %}</td>
+          <td><a href="{% url 'admin_user_edit' admin.id %}" class="pg-btn-outline pg-btn-sm">Manage</a></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="row g-3 mb-4">
+  <!-- Recent sign-ins -->
+  <div class="col-lg-6">
+    <div class="pg-card h-100">
+      <div class="pg-section-title">Recent sign-ins <a href="{% url 'system_login_history' %}" class="ms-auto" style="font-size:0.8rem;font-weight:500;">All &rarr;</a></div>
+      {% for event in recent_logins %}
+      <div class="d-flex justify-content-between py-2" style="border-bottom:1px solid #eef2f7;font-size:0.86rem;">
+        <span><span class="sys-dot {% if event.succeeded %}sys-dot-ok{% else %}sys-dot-danger{% endif %}"></span>
+          <strong>{{ event.username|default:"(blank)" }}</strong> {% if event.succeeded %}signed in{% else %}<span style="color:#dc2626;">failed</span>{% endif %}
+          {% if event.ip_address %}<span style="color:#a0aec0;">from {{ event.ip_address }}</span>{% endif %}</span>
+        <span style="color:#a0aec0;">{{ event.created_at|timesince }} ago</span>
+      </div>
+      {% empty %}
+      <div class="pg-empty">No sign-ins recorded yet.</div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <!-- Account & system changes -->
+  <div class="col-lg-6">
+    <div class="pg-card h-100">
+      <div class="pg-section-title">Account &amp; system changes</div>
+      {% for entry in recent_activity %}
+      <div class="py-2" style="border-bottom:1px solid #eef2f7;font-size:0.86rem;">
+        {{ entry.description }}
+        <div style="font-size:0.76rem;color:#a0aec0;">{{ entry.actor.username|default:"System" }} &middot; {{ entry.created_at|timesince }} ago</div>
+      </div>
+      {% empty %}
+      <div class="pg-empty">No account changes recorded yet.</div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<!-- Backups & storage -->
+
+</div>
+
+<style>
+  .sys-label { font-size:0.75rem;font-weight:600;color:#718096;text-transform:uppercase;letter-spacing:0.04em; }
+  .sys-number { font-size:2rem;font-weight:800;color:#1a202c;line-height:1.1; }
+  .sys-sub { font-size:0.75rem;color:#a0aec0;margin-top:0.25rem; }
+  .sys-dot { display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:middle; }
+  .sys-dot-danger { background:#dc2626; }
+  .sys-dot-warning { background:#f59e0b; }
+  .sys-dot-info { background:#3b82f6; }
+  .sys-dot-ok { background:#10b981; }
+</style>
+{% endblock %}

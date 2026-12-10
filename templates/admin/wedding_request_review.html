@@ -167,7 +167,7 @@
 
     </div>
 
-    <!-- Right column: consent status + actions -->
+    <!-- Right column: actions -->
     <div class="col-lg-4">
 
       <!-- Requested Slot -->
@@ -188,36 +188,16 @@
         {% endif %}
       </div>
 
-      <!-- Consent -->
-      <div class="wrr-card-sm mb-3">
-        <div class="wrr-section-title">
-          <svg class="wrr-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 12l2 2 4-4"/><circle cx="12" cy="12" r="10"/></svg>
-          Partner Consent
-        </div>
-        {% if item.partner_consented %}
-          <div style="background:#f0fdf4;border-radius:0.75rem;padding:0.85rem 1rem;">
-            <div style="color:#166534;font-weight:700;">Consented</div>
-            <div style="color:#4ade80;font-size:0.82rem;">{{ item.partner_consented_at|date:"d M Y H:i" }}</div>
-          </div>
-        {% else %}
-          <div style="background:#fffbeb;border-radius:0.75rem;padding:0.85rem 1rem;">
-            <div style="color:#92400e;font-weight:700;">Awaiting Consent</div>
-            {% if item.partner_is_member %}
-            <div style="color:#a0aec0;font-size:0.82rem;margin-top:0.25rem;">Partner invite sent — waiting for confirmation.</div>
-            {% else %}
-            <div style="color:#a0aec0;font-size:0.82rem;margin-top:0.25rem;">Non-member partner — consent may not be required.</div>
-            {% endif %}
-          </div>
-        {% endif %}
-      </div>
-
       <!-- Cancelled notice -->
       {% if item.status == 'Cancelled' %}
       <div class="wrr-card-sm mb-3" style="border-left:4px solid #f59e0b;background:#fffbeb;">
         <div style="font-weight:700;color:#92400e;margin-bottom:0.4rem;font-size:0.95rem;">Member Withdrew This Request</div>
         <p style="font-size:0.85rem;color:#4a5568;margin:0;">
-          The couple cancelled this wedding request. No action is required unless they resubmit.
+          This wedding request has been cancelled. No action is required unless it is resubmitted.
         </p>
+        <a href="{% url 'admin_delete_review' 'wedding-request' item.id %}" class="wrr-btn-danger w-100 mt-3" style="display:block;text-align:center;text-decoration:none;">
+          Delete Cancelled Request&hellip;
+        </a>
       </div>
       {% endif %}
 
@@ -242,19 +222,21 @@
           </button>
         </form>
 
-        <!-- Reject -->
-        <form method="post">
-          {% csrf_token %}
-          <input type="hidden" name="action" value="reject">
-          <div class="mb-2">
-            <label class="wrr-label">Reason (optional)</label>
-            <textarea name="admin_comment" class="wrr-textarea" placeholder="Explain why this request is rejected…"></textarea>
-          </div>
-          <button type="submit" class="wrr-btn-danger w-100">
-            <svg class="wrr-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-            Reject Request
-          </button>
-        </form>
+        <button type="button" class="wrr-btn-danger w-100 mb-2" data-bs-toggle="modal" data-bs-target="#weddingRequestRejectModal">
+          Reject Request
+        </button>
+        <button type="button" class="wrr-btn-danger w-100" data-bs-toggle="modal" data-bs-target="#weddingRequestCancelModal">
+          Cancel Request
+        </button>
+        <a href="{% url 'admin_delete_review' 'wedding-request' item.id %}" class="d-block text-center mt-2" style="font-size:0.82rem;color:#c53030;">
+          Entered by mistake? Delete this request&hellip;
+        </a>
+      </div>
+      {% elif item.status == 'Rejected' %}
+      <div class="wrr-card-sm mb-3">
+        <a href="{% url 'admin_delete_review' 'wedding-request' item.id %}" class="wrr-btn-danger w-100" style="display:block;text-align:center;text-decoration:none;">
+          Delete Rejected Request&hellip;
+        </a>
       </div>
       {% endif %}
 
@@ -265,6 +247,50 @@
       </div>
       {% endif %}
 
+    </div>
+  </div>
+</div>
+<div class="modal fade" id="weddingRequestRejectModal" tabindex="-1" aria-labelledby="weddingRequestRejectModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="reject">
+        <div class="modal-header">
+          <h5 class="modal-title" id="weddingRequestRejectModalLabel">Reject Wedding Request</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <label for="weddingRequestRejectReason" class="form-label">Rejection reason</label>
+          <textarea id="weddingRequestRejectReason" name="admin_comment" class="form-control" rows="4" required></textarea>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Keep Request</button>
+          <button type="submit" class="btn btn-danger">Reject Request</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+<div class="modal fade" id="weddingRequestCancelModal" tabindex="-1" aria-labelledby="weddingRequestCancelModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="cancel">
+        <div class="modal-header">
+          <h5 class="modal-title" id="weddingRequestCancelModalLabel">Cancel Wedding Request</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <label for="weddingRequestCancelReason" class="form-label">Cancellation reason</label>
+          <textarea id="weddingRequestCancelReason" name="admin_comment" class="form-control" rows="4" required></textarea>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Keep Request</button>
+          <button type="submit" class="btn btn-danger">Cancel Request</button>
+        </div>
+      </form>
     </div>
   </div>
 </div>

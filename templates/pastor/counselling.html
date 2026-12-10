@@ -1,0 +1,31 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="pg-page">
+<div class="pg-card mb-3 pg-notice-info">
+  <h4 class="mb-0" style="font-weight:700;">Pre-marital Counselling</h4>
+  <div class="pg-gradient-accent"></div>
+  <p class="mb-0 mt-1" style="color:#718096;font-size:0.9rem;">Couples you are counselling. Book sessions, record attendance and sign off when they are ready.</p>
+</div>
+<div class="pg-card">
+  {% if rows %}
+  <table class="table mb-0" style="font-size:0.9rem;">
+    <thead><tr><th>Couple</th><th>Wedding</th><th>Sessions held</th><th>Next session</th><th>Status</th><th></th></tr></thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        <td><strong>{{ row.wedding.groom }} &amp; {{ row.wedding.bride }}</strong></td>
+        <td>{{ row.wedding.wedding_date|date:"d M Y"|default:"Date not set" }}</td>
+        <td>{{ row.held }}</td>
+        <td>{% if row.next %}{{ row.next.date|date:"d M" }}{% if row.next.time %} {{ row.next.time|time:"H:i" }}{% endif %}{% else %}-{% endif %}</td>
+        <td>{% if row.wedding.counselling_completed %}<span style="color:#065f46;font-weight:600;">Signed off</span>{% else %}In progress{% endif %}</td>
+        <td><a href="{% url 'pastor_counselling_couple' row.wedding.id %}" class="pg-btn-outline pg-btn-sm">Open</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="mb-0" style="color:#a0aec0;">You are not counselling any couple at the moment.</p>
+  {% endif %}
+</div>
+</div>
+{% endblock %}

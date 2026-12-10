@@ -109,18 +109,38 @@
       <span class="pg-value">{{ dedication.mother.first_name }} {{ dedication.mother.last_name }}</span>
     </div>
     {% endif %}
+    {% if dedication.single_parent_reason %}
+    <div class="pg-info-cell">
+      <span class="pg-label">Single Parent</span>
+      <span class="pg-value">{{ dedication.single_parent_reason }}</span>
+    </div>
+    {% endif %}
     <div class="pg-info-cell">
       <span class="pg-label">Request Date</span>
-      <span class="pg-value">{{ dedication.created_at|date:"d M Y" }}</span>
+      <span class="pg-value">{{ dedication.request_date|date:"d M Y" }}</span>
     </div>
     <div class="pg-info-cell">
       <span class="pg-label">Current Status</span>
       <span class="pg-status-badge pg-status-{{ dedication.status|lower }}">{{ dedication.status }}</span>
     </div>
-    {% if dedication.dedication_date %}
     <div class="pg-info-cell">
-      <span class="pg-label">Scheduled Date</span>
-      <span class="pg-value" style="color:#065f46;font-weight:600;">{{ dedication.dedication_date|date:"d M Y" }}</span>
+      <span class="pg-label">Dedication Date</span>
+      {% if dedication.dedication_date %}
+      <span class="pg-value" style="color:#065f46;font-weight:600;">{{ dedication.dedication_date|date:"d M Y" }}{% if dedication.available_slot.time %} at {{ dedication.available_slot.time|time:"H:i" }}{% endif %}</span>
+      {% else %}
+      <span class="pg-value" style="color:#718096;">The church will set the date</span>
+      {% endif %}
+    </div>
+    {% if dedication.officiant_display %}
+    <div class="pg-info-cell">
+      <span class="pg-label">Officiant</span>
+      <span class="pg-value">{{ dedication.officiant_display }}</span>
+    </div>
+    {% endif %}
+    {% if dedication.register_number %}
+    <div class="pg-info-cell">
+      <span class="pg-label">Register No.</span>
+      <span class="pg-value">{{ dedication.register_number }}</span>
     </div>
     {% endif %}
     {% if dedication.admin_comment and dedication.status != 'Rejected' and dedication.status != 'Cancelled' %}
@@ -131,6 +151,31 @@
     {% endif %}
   </div>
 </div>
+
+{% if can_cancel %}
+<div class="pg-card mb-4">
+  <form method="post" action="{% url 'member_dedication_cancel' dedication.id %}"
+        onsubmit="return confirm('Cancel this dedication request?');">
+    {% csrf_token %}
+    <div class="pg-section-title mb-2">Cancel this request</div>
+    <p style="font-size:0.85rem;color:#718096;">If your plans have changed, you can cancel. You can send a new request later.</p>
+    <textarea name="reason" class="pg-input mb-2" rows="2" placeholder="Reason (optional)"></textarea>
+    <button type="submit" class="pg-btn-danger pg-btn-sm">Cancel Request</button>
+  </form>
+</div>
+{% endif %}
+
+{% if can_delete %}
+<div class="pg-card mb-4">
+  <form method="post" action="{% url 'member_dedication_delete' dedication.id %}"
+        onsubmit="return confirm('Permanently delete this dedication request?');">
+    {% csrf_token %}
+    <div class="pg-section-title mb-2">Delete this request</div>
+    <p style="font-size:0.85rem;color:#718096;">You can delete a pending or rejected request. This cannot be undone.</p>
+    <button type="submit" class="pg-btn-danger pg-btn-sm">Delete Request</button>
+  </form>
+</div>
+{% endif %}
 
 {% if latest_certificate %}
 <div class="pg-card">

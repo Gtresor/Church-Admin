@@ -65,8 +65,8 @@ def _report_pending_dedications():
             item["child__first_name"],
             item["child__last_name"],
             str(item["request_date"]),
-            item["father__last_name"],
-            item["mother__last_name"],
+            item["father__last_name"] or "-",
+            item["mother__last_name"] or "-",
         ]
         for item in queryset
     ]

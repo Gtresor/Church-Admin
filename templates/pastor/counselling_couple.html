@@ -1,0 +1,113 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="pg-page">
+<div class="pg-card mb-3 pg-notice-info">
+  <div class="d-flex justify-content-between align-items-center">
+    <div>
+      <h4 class="mb-0" style="font-weight:700;">{{ wedding.groom }} &amp; {{ wedding.bride }}</h4>
+      <div class="pg-gradient-accent"></div>
+      <p class="mb-0 mt-1" style="color:#718096;font-size:0.9rem;">
+        Wedding {{ wedding.wedding_date|date:"l d F Y"|default:"date not set yet" }} &middot; {{ wedding.status }}
+        {% if wedding.groom.phone %}&middot; Groom {{ wedding.groom.phone }}{% endif %}
+        {% if wedding.bride.phone %}&middot; Bride {{ wedding.bride.phone }}{% endif %}
+      </p>
+    </div>
+    <a href="{% url 'pastor_counselling' %}" class="pg-btn-outline pg-btn-sm">Back</a>
+  </div>
+</div>
+
+<!-- Sign-off -->
+<div class="pg-card mb-3" style="border-left:4px solid {% if wedding.counselling_completed %}#22c55e{% else %}#f59e0b{% endif %};">
+  {% if wedding.counselling_completed %}
+    <strong style="color:#065f46;">Counselling is signed off.</strong>
+    {% if is_open %}
+    <form method="post" class="d-flex gap-2 mt-2 align-items-end">
+      {% csrf_token %}
+      <input name="reason" class="pg-input" placeholder="Reason for withdrawing (optional)" style="max-width:360px;">
+      <button class="pg-btn-outline pg-btn-sm" name="action" value="withdraw_sign_off" onclick="return confirm('Withdraw the sign-off? The wedding cannot be recorded until you sign off again.');">Withdraw sign-off</button>
+    </form>
+    {% endif %}
+  {% else %}
+    <strong>Not signed off yet.</strong>
+    <span style="font-size:0.88rem;color:#718096;">You decide how many sessions this couple needs. Sign off once you are satisfied; at least one held session must have both partners present.</span>
+    {% if is_open %}
+    <form method="post" class="mt-2">{% csrf_token %}
+      <button class="pg-btn-primary pg-btn-sm" name="action" value="sign_off" {% if not can_sign_off %}disabled title="Record a held session with both partners first"{% endif %}>Counselling complete</button>
+    </form>
+    {% endif %}
+  {% endif %}
+</div>
+
+<!-- Sessions -->
+<div class="pg-card mb-3">
+  <div class="pg-section-title">Sessions</div>
+  {% for session in sessions %}
+  <div class="py-3" style="border-bottom:1px solid #eef2f7;">
+    <div class="d-flex justify-content-between flex-wrap gap-2">
+      <div>
+        <strong>{{ session.date|date:"D d M Y" }}{% if session.time %} at {{ session.time|time:"H:i" }}{% endif %}</strong>
+        {% if session.location %}&middot; {{ session.location }}{% endif %}
+        {% if session.topic %}&middot; <em>{{ session.topic }}</em>{% endif %}
+        <span class="pg-status-badge" style="font-size:0.7rem;">{{ session.status }}</span>
+        {% if session.status == 'Held' %}<span style="font-size:0.82rem;color:#718096;"> &middot; Groom {% if session.groom_attended %}present{% else %}absent{% endif %}, bride {% if session.bride_attended %}present{% else %}absent{% endif %}</span>{% endif %}
+      </div>
+      {% if session.status == 'Scheduled' and is_open %}
+      <form method="post">{% csrf_token %}<input type="hidden" name="session_id" value="{{ session.id }}">
+        <button class="pg-btn-outline pg-btn-sm" name="action" value="cancel_session" onclick="return confirm('Cancel this session? The couple will be notified.');">Cancel session</button>
+      </form>
+      {% endif %}
+    </div>
+
+    {% if session.status != 'Cancelled' and session.date <= today and is_open %}
+    <form method="post" class="row g-2 mt-1 align-items-end">
+      {% csrf_token %}
+      <input type="hidden" name="session_id" value="{{ session.id }}">
+      <input type="hidden" name="action" value="record">
+      <div class="col-md-2">
+        <select name="outcome" class="pg-select" required>
+          <option value="Held" {% if session.status == 'Held' %}selected{% endif %}>Held</option>
+          <option value="Missed" {% if session.status == 'Missed' %}selected{% endif %}>Missed</option>
+        </select>
+      </div>
+      <div class="col-md-2" style="font-size:0.85rem;">
+        <label><input type="checkbox" name="groom_attended" {% if session.groom_attended %}checked{% endif %}> Groom</label><br>
+        <label><input type="checkbox" name="bride_attended" {% if session.bride_attended %}checked{% endif %}> Bride</label>
+      </div>
+      <div class="col-md-6"><textarea name="notes" class="pg-input" rows="2" placeholder="Private notes (only you can see these)">{{ session.notes }}</textarea></div>
+      <div class="col-md-2"><button class="pg-btn-primary pg-btn-sm w-100">Save</button></div>
+    </form>
+    {% elif session.status == 'Scheduled' and is_open %}
+    <details class="mt-2"><summary style="font-size:0.85rem;cursor:pointer;">Move this session</summary>
+      <form method="post" class="row g-2 mt-1 align-items-end">
+        {% csrf_token %}
+        <input type="hidden" name="session_id" value="{{ session.id }}">
+        <div class="col-md-3"><input type="date" name="date" class="pg-input" value="{{ session.date|date:'Y-m-d' }}" required></div>
+        <div class="col-md-2"><input type="time" name="time" class="pg-input" value="{{ session.time|time:'H:i' }}"></div>
+        <div class="col-md-3"><input name="location" class="pg-input" value="{{ session.location }}" placeholder="Place"></div>
+        <div class="col-md-2"><input name="topic" class="pg-input" value="{{ session.topic }}" placeholder="Topic"></div>
+        <div class="col-md-2"><button class="pg-btn-outline pg-btn-sm w-100" name="action" value="reschedule">Move</button></div>
+      </form>
+    </details>
+    {% endif %}
+  </div>
+  {% empty %}
+  <p class="mb-0" style="color:#a0aec0;">No sessions yet.</p>
+  {% endfor %}
+</div>
+
+{% if is_open %}
+<div class="pg-card">
+  <div class="pg-section-title">Book a session</div>
+  <form method="post" class="row g-2 align-items-end">
+    {% csrf_token %}
+    <div class="col-md-3"><label class="pg-label">Date</label><input type="date" name="date" class="pg-input" required></div>
+    <div class="col-md-2"><label class="pg-label">Time</label><input type="time" name="time" class="pg-input"></div>
+    <div class="col-md-3"><label class="pg-label">Place</label><input name="location" class="pg-input" placeholder="e.g. Pastor's office"></div>
+    <div class="col-md-2"><label class="pg-label">Topic</label><input name="topic" class="pg-input" placeholder="optional"></div>
+    <div class="col-md-2"><button class="pg-btn-primary w-100" name="action" value="book">Book</button></div>
+  </form>
+  <p class="mb-0 mt-2" style="font-size:0.8rem;color:#718096;">The couple is notified. Your away dates and other commitments at the same time are checked.</p>
+</div>
+{% endif %}
+</div>
+{% endblock %}

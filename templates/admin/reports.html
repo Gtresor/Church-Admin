@@ -3,24 +3,130 @@
 <div class="pg-page">
 
 <div class="pg-card mb-4" style="border-left:4px solid #667eea;">
-  <div class="d-flex justify-content-between align-items-center">
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
     <div>
-      <h4 class="mb-0" style="color:#1a202c;font-weight:700;">Reports</h4>
+      <h4 class="mb-1" style="color:#1a202c;font-weight:700;">Church Reports</h4>
       <div class="pg-gradient-accent"></div>
+      <p class="mb-0 mt-2" style="color:#718096;font-size:0.88rem;">
+        View church activity by month or year and download detailed records.
+      </p>
     </div>
-    <a href="{% url 'admin_report_download' %}" class="pg-btn-primary">
-      <svg class="pg-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-      Download Reports
-    </a>
+    <div class="d-flex flex-wrap gap-2">
+      <a href="{% url 'admin_report_download' %}" class="pg-btn-primary">
+        <svg class="pg-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        Download Detailed Records
+      </a>
+    </div>
+  </div>
+</div>
+
+<form method="get" class="pg-card mb-4">
+  <div class="d-flex flex-wrap align-items-end justify-content-between gap-3">
+    <div>
+      <div class="pg-section-title mb-1">Report period</div>
+      <p class="mb-0" style="color:#718096;font-size:0.82rem;">
+        Monthly charts show the current year. Yearly charts cover the selected range.
+      </p>
+    </div>
+    <div class="d-flex flex-wrap align-items-end gap-2">
+      <div>
+        <label for="start_year" class="pg-label">From year</label>
+        <select id="start_year" name="start_year" class="pg-select">
+          {% for year in available_years %}
+            <option value="{{ year }}" {% if year == selected_start_year %}selected{% endif %}>{{ year }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label for="end_year" class="pg-label">To year</label>
+        <select id="end_year" name="end_year" class="pg-select">
+          {% for year in available_years %}
+            <option value="{{ year }}" {% if year == selected_end_year %}selected{% endif %}>{{ year }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <button type="submit" class="pg-btn-primary">Apply Period</button>
+    </div>
+  </div>
+</form>
+
+<div class="row g-3 mb-4">
+  <div class="col-6 col-lg-3">
+    <div class="pg-card h-100">
+      <div style="font-size:0.75rem;font-weight:700;color:#718096;text-transform:uppercase;">Services This Year</div>
+      <div id="service-year-total" style="font-size:1.8rem;font-weight:800;color:#1a202c;">-</div>
+      <div style="font-size:0.78rem;color:#718096;">Baptisms, dedications, and weddings</div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="pg-card h-100">
+      <div style="font-size:0.75rem;font-weight:700;color:#718096;text-transform:uppercase;">Certificates This Year</div>
+      <div id="certificate-year-total" style="font-size:1.8rem;font-weight:800;color:#1a202c;">-</div>
+      <div style="font-size:0.78rem;color:#718096;">Certificates issued</div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="pg-card h-100">
+      <div style="font-size:0.75rem;font-weight:700;color:#718096;text-transform:uppercase;">New Members This Year</div>
+      <div id="member-year-total" style="font-size:1.8rem;font-weight:800;color:#1a202c;">-</div>
+      <div style="font-size:0.78rem;color:#718096;">Members added by month</div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="pg-card h-100">
+      <div style="font-size:0.75rem;font-weight:700;color:#718096;text-transform:uppercase;">Approval Outcomes</div>
+      <div id="approval-total" style="font-size:1.8rem;font-weight:800;color:#1a202c;">-</div>
+      <div style="font-size:0.78rem;color:#718096;">Approved or rejected requests</div>
+    </div>
   </div>
 </div>
 
 <div class="row g-3">
-  <div class="col-md-6"><div class="pg-card"><canvas id="servicesByMonth"></canvas></div></div>
-  <div class="col-md-6"><div class="pg-card"><canvas id="certsByMonth"></canvas></div></div>
-  <div class="col-md-6"><div class="pg-card"><canvas id="membershipGrowth"></canvas></div></div>
-  <div class="col-md-6"><div class="pg-card"><canvas id="approvalRate"></canvas></div></div>
-  <div class="col-12"><div class="pg-card"><canvas id="servicesByYear"></canvas></div></div>
+  <div class="col-md-6">
+    <div class="pg-card">
+      <div class="pg-section-title mb-1">Sacramental Services by Month</div>
+      <p class="mb-2" style="color:#718096;font-size:0.82rem;">Monthly baptisms, dedications, and weddings.</p>
+      <div style="height:260px;">
+        <canvas id="servicesByMonth" role="img" aria-label="Monthly baptisms, dedications, and weddings"></canvas>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-6">
+    <div class="pg-card">
+      <div class="pg-section-title mb-1">Certificates Issued by Month</div>
+      <p class="mb-2" style="color:#718096;font-size:0.82rem;">Certificates issued in {% now "Y" %}.</p>
+      <div style="height:260px;">
+        <canvas id="certsByMonth" role="img" aria-label="Monthly certificates issued"></canvas>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-6">
+    <div class="pg-card">
+      <div class="pg-section-title mb-1">New Members by Month</div>
+      <p class="mb-2" style="color:#718096;font-size:0.82rem;">New members registered in {% now "Y" %}.</p>
+      <div style="height:260px;">
+        <canvas id="membershipGrowth" role="img" aria-label="New members recorded each month"></canvas>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-6">
+    <div class="pg-card">
+      <div class="pg-section-title mb-1">Request Approval Outcomes</div>
+      <p class="mb-2" style="color:#718096;font-size:0.82rem;">Approved and rejected baptism/dedication requests.</p>
+      <div style="height:260px;">
+        <canvas id="approvalRate" role="img" aria-label="Approved and rejected baptism and dedication requests"></canvas>
+      </div>
+    </div>
+  </div>
+  <div class="col-12">
+    <div class="pg-card">
+      <div class="pg-section-title mb-1">Sacramental Services by Year</div>
+      <p class="mb-2" style="color:#718096;font-size:0.82rem;">Totals for {{ selected_start_year }}–{{ selected_end_year }}.</p>
+      <div style="height:280px;">
+        <canvas id="servicesByYear" role="img" aria-label="Sacramental services grouped by year"></canvas>
+      </div>
+    </div>
+  </div>
 </div>
 
 </div>
@@ -48,18 +154,85 @@ const yearWeddings = JSON.parse(document.getElementById('r-year-weddings').textC
 const certificatesMonthly = JSON.parse(document.getElementById('r-certificates').textContent);
 const membershipGrowth = JSON.parse(document.getElementById('r-membership').textContent);
 const approvalRejection = JSON.parse(document.getElementById('r-approval-rejection').textContent);
-new Chart(document.getElementById('servicesByMonth'), {type:'line', data:{labels, datasets:[
-{label:'Baptisms', data:baptismsMonthly, borderColor:'#667eea'},
-{label:'Dedications', data:dedicationsMonthly, borderColor:'#f59e0b'},
-{label:'Weddings', data:weddingsMonthly, borderColor:'#764ba2'}
-]}});
-new Chart(document.getElementById('certsByMonth'), {type:'bar', data:{labels, datasets:[{label:'Certificates', data:certificatesMonthly, backgroundColor:'#0ba360'}]}});
-new Chart(document.getElementById('membershipGrowth'), {type:'line', data:{labels, datasets:[{label:'Members', data:membershipGrowth, borderColor:'#3cba92'}]}});
-new Chart(document.getElementById('approvalRate'), {type:'pie', data:{labels:['Approved','Rejected'], datasets:[{data:approvalRejection, backgroundColor:['#0ba360','#ef4444']}]}});
-new Chart(document.getElementById('servicesByYear'), {type:'bar', data:{labels:yearLabels, datasets:[
-{label:'Baptisms / Year', data:yearBaptisms, backgroundColor:'#667eea'},
-{label:'Dedications / Year', data:yearDedications, backgroundColor:'#f59e0b'},
-{label:'Weddings / Year', data:yearWeddings, backgroundColor:'#764ba2'}
-]}});
+
+const monthNames = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const displayMonthLabels = labels.map(label => monthNames[parseInt(label, 10) - 1] || label);
+const sum = values => values.reduce((total, value) => total + Number(value || 0), 0);
+
+document.getElementById('service-year-total').textContent =
+  sum(baptismsMonthly) + sum(dedicationsMonthly) + sum(weddingsMonthly);
+document.getElementById('certificate-year-total').textContent = sum(certificatesMonthly);
+document.getElementById('member-year-total').textContent = sum(membershipGrowth);
+document.getElementById('approval-total').textContent = sum(approvalRejection);
+
+const chartDefaults = {
+  responsive: true,
+  maintainAspectRatio: false,
+  plugins: {
+    legend: {position: 'bottom', labels: {usePointStyle: true, boxWidth: 8}},
+    tooltip: {mode: 'index', intersect: false}
+  }
+};
+
+new Chart(document.getElementById('servicesByMonth'), {
+  type:'line',
+  data:{labels:displayMonthLabels, datasets:[
+    {label:'Baptisms', data:baptismsMonthly, borderColor:'#667eea', backgroundColor:'rgba(102,126,234,.12)', fill:false, tension:.25},
+    {label:'Dedications', data:dedicationsMonthly, borderColor:'#f59e0b', backgroundColor:'rgba(245,158,11,.12)', fill:false, tension:.25},
+    {label:'Weddings', data:weddingsMonthly, borderColor:'#764ba2', backgroundColor:'rgba(118,75,162,.12)', fill:false, tension:.25}
+  ]},
+  options:{...chartDefaults, scales:{y:{beginAtZero:true, ticks:{precision:0}}}}
+});
+
+new Chart(document.getElementById('certsByMonth'), {
+  type:'bar',
+  data:{labels:displayMonthLabels, datasets:[{
+    label:'Certificates issued',
+    data:certificatesMonthly,
+    backgroundColor:'#0ba360',
+    borderRadius:4
+  }]},
+  options:{...chartDefaults, scales:{y:{beginAtZero:true, ticks:{precision:0}}}}
+});
+
+new Chart(document.getElementById('membershipGrowth'), {
+  type:'line',
+  data:{labels:displayMonthLabels, datasets:[{
+    label:'New members',
+    data:membershipGrowth,
+    borderColor:'#3cba92',
+    backgroundColor:'rgba(60,186,146,.12)',
+    fill:true,
+    tension:.25
+  }]},
+  options:{...chartDefaults, scales:{y:{beginAtZero:true, ticks:{precision:0}}}}
+});
+
+new Chart(document.getElementById('approvalRate'), {
+  type:'doughnut',
+  data:{
+    labels:['Approved','Rejected'],
+    datasets:[{data:approvalRejection, backgroundColor:['#0ba360','#ef4444'], borderWidth:3, borderColor:'#ffffff'}]
+  },
+  options:{
+    responsive:true,
+    maintainAspectRatio:false,
+    cutout:'58%',
+    plugins:{
+      legend:{position:'bottom', labels:{usePointStyle:true}},
+      tooltip:{callbacks:{label: context => `${context.label}: ${context.parsed}`}}
+    }
+  }
+});
+
+new Chart(document.getElementById('servicesByYear'), {
+  type:'bar',
+  data:{labels:yearLabels, datasets:[
+    {label:'Baptisms', data:yearBaptisms, backgroundColor:'#667eea', borderRadius:4},
+    {label:'Dedications', data:yearDedications, backgroundColor:'#f59e0b', borderRadius:4},
+    {label:'Weddings', data:yearWeddings, backgroundColor:'#764ba2', borderRadius:4}
+  ]},
+  options:{...chartDefaults, scales:{y:{beginAtZero:true, ticks:{precision:0}}}}
+});
 </script>
 {% endblock %}

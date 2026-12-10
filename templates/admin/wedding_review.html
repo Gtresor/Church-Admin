@@ -435,36 +435,29 @@
   <div class="row g-3 mb-3">
     <div class="col-md-7">
       <div class="wr-card-sm h-100">
-        <div class="wr-section-title">
-          <svg class="wr-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#667eea" stroke-width="2">
-            <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
-          </svg>
-          Wedding Details
-        </div>
+        <div class="wr-section-title">Wedding Details</div>
         <div class="row g-3">
-          <div class="col-sm-4">
-            <div class="wr-field-group">
-              <span class="wr-label">Date</span>
-              <span class="wr-value" style="font-size:1.05rem;">{{ item.wedding_date|date:'M d, Y'|default:'Not set' }}</span>
-            </div>
-          </div>
-          <div class="col-sm-4">
-            <div class="wr-field-group">
-              <span class="wr-label">Officiant</span>
-              <span class="wr-value">{{ item.officiant|default:'Not assigned' }}</span>
-            </div>
-          </div>
-          <div class="col-sm-4">
-            <div class="wr-field-group">
-              <span class="wr-label">Created</span>
-              <span class="wr-value">{{ item.created_at|date:'M d, Y'|default:'-' }}</span>
-            </div>
-          </div>
+          <div class="col-sm-4"><div class="wr-field-group"><span class="wr-label">Date</span>
+            <span class="wr-value" style="font-size:1.05rem;">{{ item.wedding_date|date:'M d, Y'|default:'Not set' }}{% if item.wedding_time %} &middot; {{ item.wedding_time|time:'H:i' }}{% endif %}</span></div></div>
+          <div class="col-sm-4"><div class="wr-field-group"><span class="wr-label">Officiant</span>
+            <span class="wr-value">{{ item.officiant_display|default:'Not assigned' }}</span></div></div>
+          <div class="col-sm-4"><div class="wr-field-group"><span class="wr-label">Register No.</span>
+            <span class="wr-value">{{ item.register_number|default:'Assigned when married' }}</span></div></div>
+          <div class="col-sm-4"><div class="wr-field-group"><span class="wr-label">Civil Marriage</span>
+            <span class="wr-value">{% if item.civil_marriage_recorded %}{{ item.civil_marriage_date|date:'M d, Y' }} &middot; No. {{ item.civil_marriage_number }}{% else %}Not recorded{% endif %}</span></div></div>
+          <div class="col-sm-4"><div class="wr-field-group"><span class="wr-label">Counselling</span>
+            <span class="wr-value">{% if item.counselling_completed %}Signed off{% else %}Not signed off{% endif %}</span></div></div>
+          <div class="col-sm-4"><div class="wr-field-group"><span class="wr-label">Witnesses</span>
+            <span class="wr-value" style="font-size:0.85rem;">{{ item.witnesses|linebreaksbr|default:'-' }}</span></div></div>
+          {% if item.wedding_request %}
+          <div class="col-sm-12"><div class="wr-field-group"><span class="wr-label">From Member Request</span>
+            <a class="wr-value" href="{% url 'admin_wedding_request_review' item.wedding_request.id %}">Submitted {{ item.wedding_request.created_at|date:'M d, Y' }} by {{ item.wedding_request.submitter }}</a></div></div>
+          {% endif %}
         </div>
         {% if item.admin_comment %}
         <div class="mt-3 pt-3" style="border-top:1px solid #eef2f7;">
           <div class="wr-field-group">
-            <span class="wr-label">Admin Note</span>
+            <span class="wr-label">Latest Admin Note</span>
             <span class="wr-value" style="font-style:italic;color:#4a5568;">{{ item.admin_comment }}</span>
           </div>
         </div>
@@ -473,235 +466,233 @@
     </div>
     <div class="col-md-5">
       <div class="wr-card-sm h-100">
-        <div class="wr-section-title">
-          <svg class="wr-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#667eea" stroke-width="2">
-            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-          </svg>
-          Marriage Lifecycle
-        </div>
-        {% if item.marriage_resolution == 'Annulled' %}
-          <span class="pg-status-badge pg-status-annulled" style="font-size:0.85rem;">Annulled</span>
-          {% if within_remarry_window %}
-            <p style="font-size:0.82rem;color:#065f46;font-weight:600;margin-top:0.6rem;">
-              Re-marry window is open (within 10 days of annulment).
-            </p>
-            <a href="{% url 'admin_wedding_create' %}" class="wr-btn-primary" style="font-size:0.82rem;padding:0.4rem 0.9rem;display:inline-flex;align-items:center;gap:0.4rem;text-decoration:none;margin-top:0.4rem;">
-              <svg class="wr-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-              Re-marry — Create New Wedding
-            </a>
-          {% else %}
-            <p style="font-size:0.8rem;color:#718096;margin-top:0.6rem;">
-              Re-marry window has closed (10 days passed).<br>Both members are now considered <strong>Single</strong>.
-            </p>
-          {% endif %}
-        {% elif item.marriage_resolution == 'Divorced' %}
-          <span style="display:inline-flex;align-items:center;gap:0.4rem;background:#fee2e2;color:#991b1b;padding:0.4rem 0.9rem;border-radius:999px;font-size:0.85rem;font-weight:600;">Divorced</span>
-          <p style="font-size:0.8rem;color:#065f46;margin-top:0.5rem;font-weight:600;">This couple may now re-marry.</p>
-          <a href="{% url 'admin_wedding_create' %}" class="wr-btn-primary" style="font-size:0.82rem;padding:0.4rem 0.9rem;display:inline-flex;align-items:center;gap:0.4rem;text-decoration:none;margin-top:0.4rem;">
-            <svg class="wr-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            Create New Wedding
-          </a>
+        <div class="wr-section-title">Marriage Status</div>
+        {% if item.status == 'Married' and item.marriage_resolution %}
+          <span style="display:inline-flex;background:#fee2e2;color:#991b1b;padding:0.4rem 0.9rem;border-radius:999px;font-size:0.85rem;font-weight:600;">{{ item.marriage_resolution }}</span>
+          <p style="font-size:0.8rem;color:#718096;margin-top:0.5rem;">Recorded {{ item.resolution_date|date:'M d, Y' }}. Both people are free to marry again.</p>
+        {% elif item.status == 'Married' %}
+          <span style="display:inline-flex;background:#d1fae5;color:#065f46;padding:0.4rem 0.9rem;border-radius:999px;font-size:0.85rem;font-weight:600;">Married</span>
+          <p style="font-size:0.8rem;color:#718096;margin-top:0.5rem;">Active marriage.</p>
+        {% elif item.status == 'Cancelled' %}
+          <span style="display:inline-flex;background:#f3f4f6;color:#4b5563;padding:0.4rem 0.9rem;border-radius:999px;font-size:0.85rem;font-weight:600;">Cancelled</span>
         {% else %}
-          <span style="display:inline-flex;align-items:center;gap:0.4rem;background:#d1fae5;color:#065f46;padding:0.4rem 0.9rem;border-radius:999px;font-size:0.85rem;font-weight:600;">
-            <svg class="wr-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="22 4 12 14.01 9 11.01"/></svg>
-            Active Marriage / Request
-          </span>
-          <p style="font-size:0.8rem;color:#718096;margin-top:0.5rem;">No resolution recorded yet.</p>
+          <p style="font-size:0.85rem;color:#4a5568;margin-bottom:0.4rem;font-weight:600;">Before it can be marked married:</p>
+          <ul class="list-unstyled mb-0" style="font-size:0.85rem;">
+            <li>{% if item.status == 'Scheduled' %}&#10003;{% else %}&#9675;{% endif %} Scheduled with a slot and officiant</li>
+            <li>{% if date_reached %}&#10003;{% else %}&#9675;{% endif %} Wedding date reached</li>
+            <li>{% if item.civil_marriage_recorded %}&#10003;{% else %}&#9675;{% endif %} Civil marriage recorded</li>
+            <li>{% if item.counselling_completed %}&#10003;{% else %}&#9675;{% endif %} Counselling signed off{% if item.counselling_completed and counselling_signed_off_by.actor %} by {{ counselling_signed_off_by.actor.officiant_profile|default:counselling_signed_off_by.actor.username }}{% endif %}</li>
+          </ul>
         {% endif %}
       </div>
     </div>
   </div>
 
-  <!-- Actions Panel -->
-  <div class="wr-card mb-3" style="border: 1.5px solid rgba(102, 126, 234, 0.2);">
-    <div class="wr-section-title">
-      <svg class="wr-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#667eea" stroke-width="2">
-        <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
-      </svg>
-      Actions
-    </div>
-
+  {% if item.status != 'Cancelled' %}
+  <!-- Editable details -->
+  <div class="wr-card mb-3">
+    <div class="wr-section-title">Edit Wedding Details</div>
     <form method="post">
       {% csrf_token %}
-
-      <!-- Schedule section: visible when NOT already scheduled/completed/married/cancelled -->
-      {% if item.status != 'Scheduled' and item.status != 'Completed' and item.status != 'Married' and item.status != 'Cancelled' %}
-      <div style="background:#f7f9fc;border-radius:0.85rem;padding:1.25rem;margin-bottom:1.25rem;border:1px solid #e2e8f0;">
-        <div class="d-flex align-items-center gap-2 mb-3">
-          <svg class="wr-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#667eea" stroke-width="2">
-            <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
-          </svg>
-          <strong style="color:#2d3748;">Schedule Wedding</strong>
+      <input type="hidden" name="action" value="update_details">
+      <div class="row g-3">
+        <div class="col-md-4">
+          <label class="wr-label" for="civilDate">Civil marriage date</label>
+          <input id="civilDate" type="date" name="civil_marriage_date" class="wr-input" value="{{ item.civil_marriage_date|date:'Y-m-d' }}">
         </div>
+        <div class="col-md-4">
+          <label class="wr-label" for="civilNumber">Civil marriage certificate no.</label>
+          <input id="civilNumber" type="text" name="civil_marriage_number" class="wr-input" maxlength="60" value="{{ item.civil_marriage_number }}">
+        </div>
+        <div class="col-12">
+          <label class="wr-label" for="witnesses">Witnesses (one per line)</label>
+          <textarea id="witnesses" name="witnesses" class="wr-input" rows="2">{{ item.witnesses }}</textarea>
+        </div>
+      </div>
+      <button class="wr-btn-outline mt-3" type="submit">Save Details</button>
+    </form>
+  </div>
+  {% endif %}
+
+  <!-- Actions Panel -->
+  {% if item.status == 'Approved' or item.status == 'Scheduled' or item.status == 'Married' and not item.marriage_resolution %}
+  <div class="wr-card mb-3" style="border: 1.5px solid rgba(102, 126, 234, 0.2);">
+    <div class="wr-section-title">Actions</div>
+    <form method="post">
+      {% csrf_token %}
+      {% if item.status == 'Approved' or item.status == 'Scheduled' %}
+      <div style="background:#f7f9fc;border-radius:0.85rem;padding:1.25rem;margin-bottom:1.25rem;border:1px solid #e2e8f0;">
+        <strong style="color:#2d3748;display:block;margin-bottom:0.75rem;">{% if item.status == 'Scheduled' %}Reschedule{% else %}Schedule{% endif %} Wedding</strong>
         <div class="row g-3">
           <div class="col-md-4">
-            <label class="wr-label">Wedding Date</label>
-            <input type="date" name="service_date" class="wr-input" value="{{ item.wedding_date|date:'Y-m-d' }}" required>
+            <label class="wr-label">Wedding Slot</label>
+            <select name="available_slot" class="wr-select">
+              <option value="">Select slot</option>
+              {% for slot in wedding_slots %}
+              <option value="{{ slot.id }}" {% if item.available_slot_id == slot.id %}selected{% endif %}>{{ slot.date|date:'D d M Y' }}{% if slot.time %} at {{ slot.time|time:'H:i' }}{% endif %}</option>
+              {% empty %}
+              <option value="" disabled>No open wedding slots: add some under Scheduling</option>
+              {% endfor %}
+            </select>
           </div>
           <div class="col-md-4">
             <label class="wr-label">Officiant</label>
-            <select name="officiant_id" class="wr-select" required>
+            <select name="officiant_id" class="wr-select">
               <option value="">Select officiant</option>
               {% for officiant in officiants %}
-              <option value="{{ officiant.id }}" {% if item.officiant == officiant|stringformat:'s' %}selected{% endif %}>{{ officiant }}</option>
+              <option value="{{ officiant.id }}" {% if item.officiant_obj_id == officiant.id %}selected{% endif %}>{{ officiant }}</option>
               {% endfor %}
             </select>
           </div>
           <div class="col-md-4 d-flex align-items-end">
-            <button class="wr-btn-primary w-100" name="action" value="schedule">
-              <svg class="wr-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-                <polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
-              </svg>
-              Schedule
-            </button>
+            <button class="wr-btn-primary w-100" name="action" value="schedule">{% if item.status == 'Scheduled' %}Reschedule{% else %}Schedule{% endif %}</button>
           </div>
         </div>
       </div>
       {% endif %}
 
-      <!-- Primary action + More Actions row -->
       <div class="d-flex gap-2 flex-wrap align-items-center mb-3">
-
-        <!-- Primary forward-moving action button -->
-        {% if item.status == 'Pending' or item.status == 'Rejected' %}
-          <button class="wr-btn-success" name="action" value="approve">
-            <svg class="wr-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-            Approve
-          </button>
-        {% elif item.status == 'Scheduled' %}
-          <button class="wr-btn-success" name="action" value="complete">
-            <svg class="wr-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-            Mark Complete
-          </button>
-        {% elif item.status == 'Completed' and not item.marriage_resolution %}
-          <button class="wr-btn-success" name="action" value="mark_married">
-            <svg class="wr-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
-            Mark as Married
-          </button>
+        {% if item.status == 'Scheduled' %}
+          {% if date_reached and item.civil_marriage_recorded and item.counselling_completed %}
+          <button class="wr-btn-success" name="action" value="mark_married">Mark as Married</button>
+          {% else %}
+          <span style="font-size:0.85rem;color:#718096;">"Mark as Married" becomes available once every requirement under Marriage Status is met.</span>
+          {% endif %}
         {% endif %}
-
-        <!-- More Actions dropdown — opens modals for destructive/secondary actions -->
-        {% if item.status != 'Cancelled' %}
         <div class="dropdown">
-          <button type="button" class="wr-btn-outline dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">
-            More Actions
-          </button>
+          <button type="button" class="wr-btn-outline dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">More Actions</button>
           <ul class="dropdown-menu">
-            {% if item.status == 'Pending' or item.status == 'Rejected' or item.status == 'Approved' or item.status == 'Scheduled' %}
-            <li>
-              <button type="button" class="dropdown-item text-danger" data-bs-toggle="modal" data-bs-target="#rejectModal">
-                &#215;&nbsp; Reject
-              </button>
-            </li>
-            {% endif %}
-            {% if item.status == 'Completed' or item.status == 'Married' %}
-              {% if not item.marriage_resolution %}
-              <li><hr class="dropdown-divider"></li>
-              <li>
-                <button type="button" class="dropdown-item text-danger" data-bs-toggle="modal" data-bs-target="#divorceModal">
-                  Mark as Divorced
-                </button>
-              </li>
-              <li>
-                <button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#annulModal">
-                  Mark as Annulled
-                </button>
-              </li>
-              {% endif %}
+            {% if item.status == 'Approved' or item.status == 'Scheduled' %}
+            <li><button type="button" class="dropdown-item text-danger" data-bs-toggle="modal" data-bs-target="#cancelModal">Cancel Wedding</button></li>
+            {% else %}
+            <li><button type="button" class="dropdown-item text-danger" data-bs-toggle="modal" data-bs-target="#divorceModal">Mark as Divorced</button></li>
+            <li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#annulModal">Mark as Annulled</button></li>
             {% endif %}
           </ul>
         </div>
-        {% endif %}
       </div>
 
-      <!-- Admin note: shown when there is a primary action to submit -->
-      {% if item.status == 'Pending' or item.status == 'Rejected' or item.status == 'Approved' or item.status == 'Scheduled' or item.status == 'Completed' %}
+      {% if item.status == 'Approved' or item.status == 'Scheduled' %}
       <div>
-        <label class="wr-label">Admin Note <span style="font-weight:400;text-transform:none;color:#a0aec0;font-size:0.75rem;">— optional, saved with the action above</span></label>
-        <textarea name="admin_comment" class="wr-input" rows="2" placeholder="Add a note...">{{ item.admin_comment }}</textarea>
-      </div>
-      {% elif item.admin_comment %}
-      <div>
-        <div class="wr-label">Admin Note</div>
-        <div style="font-style:italic;color:#4a5568;font-size:0.9rem;">{{ item.admin_comment }}</div>
+        <label class="wr-label">Admin Note <span style="font-weight:400;text-transform:none;color:#a0aec0;font-size:0.75rem;">(optional, saved with the action above)</span></label>
+        <textarea name="admin_comment" class="wr-input" rows="2" placeholder="Add a note..."></textarea>
       </div>
       {% endif %}
     </form>
   </div>
+  {% endif %}
 
   <!-- Certificate Section -->
-  {% if item.status == 'Scheduled' or item.status == 'Completed' or item.status == 'Married' %}
+  {% if item.status == 'Married' %}
   <div class="wr-card-sm">
-    <div class="wr-section-title">
-      <svg class="wr-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#667eea" stroke-width="2">
-        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-        <polyline points="14 2 14 8 20 8"/>
-      </svg>
-      Certificate
-    </div>
-    <p style="color:#718096;font-size:0.85rem;margin-bottom:0.75rem;">Generate, preview, or download the wedding certificate.</p>
+    <div class="wr-section-title">Certificate</div>
+    <p style="color:#718096;font-size:0.85rem;margin-bottom:0.75rem;">Generate, preview, or download the marriage certificate.</p>
     {% if not item.couple_photo %}
     <div style="background:#fffbeb;border-left:3px solid #f59e0b;border-radius:0.5rem;padding:0.65rem 0.85rem;margin-bottom:0.85rem;">
-      <p style="color:#92400e;font-size:0.82rem;font-weight:600;margin:0;">
-        <svg style="width:13px;height:13px;display:inline;margin-right:0.25rem;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-        No couple photo — the circular frame on the certificate will be blank. Upload a photo above first.
-      </p>
+      <p style="color:#92400e;font-size:0.82rem;font-weight:600;margin:0;">No couple photo: the circular frame on the certificate will be blank. Upload a photo above first.</p>
     </div>
     {% endif %}
     <div class="d-flex gap-3 flex-wrap align-items-end">
-      {% if item.status == 'Scheduled' %}
-      <div>
-        <div class="form-check mb-1">
-          <input class="form-check-input" type="checkbox" name="admin_override" value="true" id="admin_override" form="weddingCertForm">
-          <label class="form-check-label" for="admin_override" style="font-size:0.85rem;color:#4a5568;">Admin Override</label>
-        </div>
-        <small style="font-size:0.75rem;color:#a0aec0;">Allow certificate generation regardless of wedding date</small>
-      </div>
-      {% endif %}
-      <form method="post" action="{% url 'admin_generate_wedding_certificate' item.id %}" id="weddingCertForm" style="display:inline;">
+      <form method="post" action="{% url 'admin_generate_wedding_certificate' item.id %}" style="display:inline;">
         {% csrf_token %}
-        <button class="wr-btn-primary" type="submit">
-          <svg class="wr-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
-          {% if latest_certificate %}Regenerate{% else %}Generate{% endif %}
-        </button>
+        <button class="wr-btn-primary" type="submit">{% if latest_certificate %}Regenerate{% else %}Generate{% endif %}</button>
       </form>
       <form method="post" action="{% url 'admin_preview_wedding_certificate' item.id %}" target="_blank" style="display:inline;">
         {% csrf_token %}
-        <button class="wr-btn-outline" type="submit">
-          <svg class="wr-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>
-          Preview
-        </button>
+        <button class="wr-btn-outline" type="submit">Preview</button>
       </form>
       {% if latest_certificate and latest_certificate.certificate_file %}
-      <a class="wr-btn-outline" href="{{ latest_certificate.certificate_file.url }}" target="_blank">
-        <svg class="wr-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-        Download
-      </a>
+      <a class="wr-btn-outline" href="{{ latest_certificate.certificate_file.url }}" target="_blank">Download</a>
       {% endif %}
     </div>
   </div>
   {% endif %}
+
+  {% include 'partials/change_officiant.html' with kind='wedding' %}
+
+  <!-- Counselling (dates and attendance only; the pastor's notes are private) -->
+  <div class="wr-card-sm mt-3 mb-3">
+    <div class="wr-section-title">Pre-marital counselling</div>
+    <div class="row g-3 mb-2" style="font-size:0.9rem;">
+      <div class="col-md-4"><span class="wr-label">Counselling pastor</span><div>{{ item.counselling_pastor|default:"Not assigned" }}</div></div>
+      <div class="col-md-4"><span class="wr-label">Status</span>
+        <div>{% if item.counselling_completed %}Signed off{% if counselling_signed_off_by %} on {{ counselling_signed_off_by.created_at|date:"d M Y" }}{% else %} (recorded before sessions were tracked){% endif %}{% else %}In progress{% endif %}</div></div>
+    </div>
+    {% if counselling_sessions %}
+    <table class="table table-sm mb-2" style="font-size:0.85rem;">
+      <thead><tr><th>Date</th><th>Time</th><th>Place</th><th>Status</th><th>Attended</th></tr></thead>
+      <tbody>
+        {% for session in counselling_sessions %}
+        <tr>
+          <td>{{ session.date|date:"D d M Y" }}</td>
+          <td>{{ session.time|time:"H:i"|default:"-" }}</td>
+          <td>{{ session.location|default:"-" }}</td>
+          <td>{{ session.status }}</td>
+          <td>{% if session.status == 'Held' %}{% if session.groom_attended %}Groom{% endif %}{% if session.groom_attended and session.bride_attended %} &amp; {% endif %}{% if session.bride_attended %}Bride{% endif %}{% if not session.groom_attended and not session.bride_attended %}Neither{% endif %}{% else %}-{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p style="font-size:0.85rem;color:#a0aec0;">No sessions booked yet. The counselling pastor books them from the pastor portal.</p>
+    {% endif %}
+    {% if item.status == 'Approved' or item.status == 'Scheduled' %}
+    <form method="post" action="{% url 'admin_assign_counselling_pastor' item.id %}" class="d-flex flex-wrap gap-2 align-items-end">
+      {% csrf_token %}
+      <select name="officiant_id" class="wr-select" style="max-width:320px;" required>
+        <option value="">Choose counselling pastor</option>
+        {% for officiant in officiants %}
+        <option value="{{ officiant.id }}" {% if item.counselling_pastor_id == officiant.id %}selected{% endif %}>{{ officiant }}</option>
+        {% endfor %}
+      </select>
+      <button class="wr-btn-outline" type="submit">{% if item.counselling_pastor %}Change counselling pastor{% else %}Assign counselling pastor{% endif %}</button>
+    </form>
+    {% endif %}
+  </div>
+
+  <!-- History -->
+  <div class="wr-card-sm mt-3">
+    <div class="wr-section-title">History</div>
+    {% if history %}
+    <ul class="list-unstyled mb-0">
+      {% for entry in history %}
+      <li style="padding:0.6rem 0;border-bottom:1px solid #eef2f7;font-size:0.88rem;">
+        <div>
+          <strong style="color:#2d3748;">{{ entry.action_label }}</strong>
+          {% if entry.from_status and entry.from_status != entry.to_status %}
+            <span style="color:#718096;">&middot; {{ entry.from_status }} &rarr; {{ entry.to_status }}</span>
+          {% endif %}
+          <span style="color:#a0aec0;float:right;">{{ entry.created_at|date:"d M Y, H:i" }}{% if entry.actor %} &middot; {{ entry.actor.get_full_name|default:entry.actor.username }}{% endif %}</span>
+        </div>
+        {% if entry.comment %}<div style="color:#4a5568;font-style:italic;margin-top:0.2rem;">{{ entry.comment }}</div>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p style="color:#a0aec0;font-size:0.85rem;margin-bottom:0;">No history recorded yet.</p>
+    {% endif %}
+  </div>
 </div>
 
-<!-- Reject Modal -->
-<div class="modal fade" id="rejectModal" tabindex="-1" aria-labelledby="rejectModalLabel" aria-hidden="true">
+<!-- Cancel Modal -->
+<div class="modal fade" id="cancelModal" tabindex="-1" aria-labelledby="cancelModalLabel" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered">
     <div class="modal-content pg-modal-content">
       <div class="modal-header pg-modal-header">
-        <h5 class="modal-title" id="rejectModalLabel" style="color:#991b1b;">Reject Wedding Request</h5>
+        <h5 class="modal-title" id="cancelModalLabel" style="color:#991b1b;">Cancel Wedding</h5>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <form method="post">
         {% csrf_token %}
-        <input type="hidden" name="action" value="reject">
+        <input type="hidden" name="action" value="cancel">
         <div class="modal-body p-4">
-          <p style="color:#4a5568;font-size:0.9rem;margin-bottom:1rem;">Provide a reason — the couple will see this note.</p>
-          <label class="wr-label">Rejection Reason <span style="color:#ef4444;">*</span></label>
-          <textarea name="admin_comment" class="wr-input" rows="3" placeholder="e.g. Health documents incomplete. Please resubmit with valid documents." required></textarea>
+          <p style="color:#4a5568;font-size:0.9rem;margin-bottom:1rem;">The slot is released and the couple's request is closed. The couple will see this reason.</p>
+          <label class="wr-label">Cancellation Reason <span style="color:#ef4444;">*</span></label>
+          <textarea name="admin_comment" class="wr-input" rows="3" required></textarea>
         </div>
         <div class="modal-footer" style="border-top:1px solid #eef2f7;padding:1rem 1.5rem;">
-          <button type="button" class="wr-btn-outline" data-bs-dismiss="modal">Cancel</button>
-          <button type="submit" class="wr-btn-danger">Confirm Reject</button>
+          <button type="button" class="wr-btn-outline" data-bs-dismiss="modal">Keep Wedding</button>
+          <button type="submit" class="wr-btn-danger">Confirm Cancel</button>
         </div>
       </form>
     </div>
@@ -720,9 +711,9 @@
         {% csrf_token %}
         <input type="hidden" name="action" value="mark_divorced">
         <div class="modal-body p-4">
-          <p style="color:#4a5568;font-size:0.9rem;margin-bottom:1rem;">This records the marriage of <strong>{{ item.groom }} &amp; {{ item.bride }}</strong> as ended by divorce. This action cannot be undone.</p>
-          <label class="wr-label">Note <span style="font-weight:400;text-transform:none;color:#a0aec0;">(optional)</span></label>
-          <textarea name="admin_comment" class="wr-input" rows="2" placeholder="Optional context or case reference..."></textarea>
+          <p style="color:#4a5568;font-size:0.9rem;margin-bottom:1rem;">This records the marriage of <strong>{{ item.groom }} &amp; {{ item.bride }}</strong> as ended by divorce. Both will be recorded as divorced and free to marry again. The marriage certificate stays valid, and checking it will show the divorce date. This cannot be undone.</p>
+          <label class="wr-label">Reason / court case reference <span style="color:#ef4444;">*</span></label>
+          <textarea name="admin_comment" class="wr-input" rows="2" required></textarea>
         </div>
         <div class="modal-footer" style="border-top:1px solid #eef2f7;padding:1rem 1.5rem;">
           <button type="button" class="wr-btn-outline" data-bs-dismiss="modal">Cancel</button>
@@ -745,9 +736,9 @@
         {% csrf_token %}
         <input type="hidden" name="action" value="mark_annulled">
         <div class="modal-body p-4">
-          <p style="color:#4a5568;font-size:0.9rem;margin-bottom:1rem;">This records the marriage of <strong>{{ item.groom }} &amp; {{ item.bride }}</strong> as annulled. Once annulled, the couple will be able to re-marry.</p>
-          <label class="wr-label">Note <span style="font-weight:400;text-transform:none;color:#a0aec0;">(optional)</span></label>
-          <textarea name="admin_comment" class="wr-input" rows="2" placeholder="Optional context or church resolution reference..."></textarea>
+          <p style="color:#4a5568;font-size:0.9rem;margin-bottom:1rem;">This records the marriage of <strong>{{ item.groom }} &amp; {{ item.bride }}</strong> as annulled. Both will be recorded as single and free to marry again. Its marriage certificate will be revoked, so checking it shows Revoked. This cannot be undone.</p>
+          <label class="wr-label">Reason / church resolution reference <span style="color:#ef4444;">*</span></label>
+          <textarea name="admin_comment" class="wr-input" rows="2" required></textarea>
         </div>
         <div class="modal-footer" style="border-top:1px solid #eef2f7;padding:1rem 1.5rem;">
           <button type="button" class="wr-btn-outline" data-bs-dismiss="modal">Cancel</button>

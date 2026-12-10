@@ -1,0 +1,30 @@
+{% extends "emails/_base.html" %}
+{% block body %}
+<p style="font-size:15px;font-weight:700;color:#1a202c;margin:0 0 16px 0;">An officiant is needed</p>
+<p style="font-size:14px;color:#4a5568;line-height:1.6;margin:0 0 24px 0;">
+  {{ officiant }} declined a service they were assigned to. Please choose another officiant.
+</p>
+
+<table width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 28px 0;font-size:13px;">
+  <tr>
+    <td style="padding:8px 0;border-bottom:1px solid #f0f2f5;color:#718096;width:140px;">Service</td>
+    <td style="padding:8px 0;border-bottom:1px solid #f0f2f5;font-weight:600;">{{ kind|capfirst }} of {{ record }}</td>
+  </tr>
+  <tr>
+    <td style="padding:8px 0;border-bottom:1px solid #f0f2f5;color:#718096;">Date</td>
+    <td style="padding:8px 0;border-bottom:1px solid #f0f2f5;">{% if when %}{{ when|date:"l, d F Y" }}{% else %}Not set yet{% endif %}</td>
+  </tr>
+  <tr>
+    <td style="padding:8px 0;color:#718096;">Reason</td>
+    <td style="padding:8px 0;">{{ reason }}</td>
+  </tr>
+</table>
+
+<div style="text-align:center;">
+  <a href="{{ review_url }}"
+     style="display:inline-block;background:linear-gradient(135deg,#667eea,#764ba2);color:#fff;font-size:14px;font-weight:700;
+            padding:14px 32px;border-radius:8px;text-decoration:none;">
+    Choose an Officiant
+  </a>
+</div>
+{% endblock %}

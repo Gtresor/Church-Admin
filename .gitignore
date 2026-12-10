@@ -32,3 +32,9 @@ Thumbs.db
 .ruff_cache/
 .coverage
 htmlcov/
+
+# Database backups made from the System Dashboard
+backups/
+
+# Database copies made before migrations
+db.backup-*.sqlite3

@@ -1,0 +1,128 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="pg-page">
+
+<div class="pg-card mb-3" style="border-left:4px solid #667eea;">
+  <div class="d-flex justify-content-between align-items-center">
+    <div>
+      <h4 class="mb-0" style="color:#1a202c;font-weight:700;">Create Account</h4>
+      <div class="pg-gradient-accent"></div>
+    </div>
+    <a href="{% url 'admin_user_list' %}" class="pg-btn-outline">Back</a>
+  </div>
+</div>
+
+<form method="post" autocomplete="off">
+  {% csrf_token %}
+
+  <div class="pg-card mb-3">
+    <div class="pg-section-title mb-2">1. Who is this account for?</div>
+    <div class="row g-2">
+      {% for value, label, help in account_types %}
+      <div class="col-md-4">
+        <label class="d-block h-100 p-3" style="border:1px solid #e2e8f0;border-radius:0.75rem;cursor:pointer;">
+          <input type="radio" name="account_type" value="{{ value }}" class="form-check-input me-1 account-type"
+                 {% if form_data.account_type == value %}checked{% endif %}>
+          <strong>{{ label }}</strong>
+          <div style="font-size:0.82rem;color:#718096;margin-top:4px;">{{ help }}</div>
+        </label>
+      </div>
+      {% endfor %}
+    </div>
+    {% if not can_create_staff %}
+    <p class="mt-2 mb-0" style="font-size:0.8rem;color:#718096;">Only a superuser can create staff accounts.</p>
+    {% endif %}
+  </div>
+
+  <div class="pg-card mb-3">
+    <div class="pg-section-title mb-2">2. Link it to their record</div>
+
+    <div class="type-panel" data-type="member">
+      {% if members %}
+      <label class="pg-label">Member</label>
+      <select name="person_id" class="pg-select">
+        <option value="">Choose a member without an account…</option>
+        {% for person in members %}
+        <option value="{{ person.id }}" {% if form_data.person_id == person.id|stringformat:'s' %}selected{% endif %}>{{ person.first_name }} {{ person.last_name }}{% if person.phone %} · {{ person.phone }}{% endif %}</option>
+        {% endfor %}
+      </select>
+      {% else %}
+      <div class="pg-empty">Every active member already has an account.</div>
+      {% endif %}
+      <p class="mt-2 mb-0" style="font-size:0.82rem;color:#718096;">
+        Not in the list? Add them first under <a href="{% url 'admin_member_create' %}">Members → Add member</a>
+        (that form can create the account at the same time). Members can also sign themselves up on the
+        <a href="{% url 'member_register' %}">registration page</a>.
+      </p>
+    </div>
+
+    <div class="type-panel" data-type="pastor">
+      {% if officiants %}
+      <label class="pg-label">Officiant</label>
+      <select name="officiant_id" class="pg-select">
+        <option value="">Choose an officiant without a login…</option>
+        {% for officiant in officiants %}
+        <option value="{{ officiant.id }}" {% if form_data.officiant_id == officiant.id|stringformat:'s' %}selected{% endif %}>{{ officiant }}</option>
+        {% endfor %}
+      </select>
+      {% else %}
+      <div class="pg-empty">Every active officiant already has a login.</div>
+      {% endif %}
+      <p class="mt-2 mb-0" style="font-size:0.82rem;color:#718096;">
+        Not in the list? Add them under <a href="{% url 'admin_officiant_create' %}">Officiants</a> first.
+      </p>
+    </div>
+
+    {% if can_create_staff %}
+    <div class="type-panel" data-type="staff">
+      <div class="row g-3">
+        <div class="col-md-6"><label class="pg-label">First name</label><input name="first_name" class="pg-input" value="{{ form_data.first_name|default:'' }}"></div>
+        <div class="col-md-6"><label class="pg-label">Last name</label><input name="last_name" class="pg-input" value="{{ form_data.last_name|default:'' }}"></div>
+        <div class="col-12">
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" name="is_superuser" id="isSuperuser" {% if form_data.is_superuser %}checked{% endif %}>
+            <label class="form-check-label" for="isSuperuser">Superuser: can also manage staff accounts and permanently delete records</label>
+          </div>
+        </div>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="pg-card mb-3">
+    <div class="pg-section-title mb-2">3. Login details</div>
+    <div class="row g-3">
+      <div class="col-md-6"><label class="pg-label">Username</label><input name="username" class="pg-input" value="{{ form_data.username|default:'' }}" required></div>
+      <div class="col-md-6"><label class="pg-label">Email <span id="emailHint">(optional)</span></label><input id="emailInput" type="email" name="email" class="pg-input" value="{{ form_data.email|default:'' }}"></div>
+      <div class="col-md-6"><label class="pg-label">Temporary password</label><input type="password" name="password" class="pg-input" autocomplete="new-password" required></div>
+      <div class="col-md-6"><label class="pg-label">Confirm password</label><input type="password" name="confirm_password" class="pg-input" autocomplete="new-password" required></div>
+    </div>
+    <p class="mt-2 mb-0" style="font-size:0.82rem;color:#718096;">Usernames and emails must be unique: no two accounts can share either one (capital letters don't make a difference). Pastors need an email so they receive their service and counselling notices.</p>
+    <p class="mt-1 mb-0" style="font-size:0.82rem;color:#718096;">Give the person their username and temporary password, and ask them to change it after their first login.</p>
+  </div>
+
+  <div class="d-flex justify-content-end gap-2">
+    <a href="{% url 'admin_user_list' %}" class="pg-btn-outline">Cancel</a>
+    <button class="pg-btn-primary">Create account</button>
+  </div>
+</form>
+</div>
+
+<script>
+  (function () {
+    const radios = document.querySelectorAll('.account-type');
+    const panels = document.querySelectorAll('.type-panel');
+    function sync() {
+      const chosen = document.querySelector('.account-type:checked');
+      panels.forEach(function (panel) {
+        panel.classList.toggle('d-none', !chosen || panel.dataset.type !== chosen.value);
+      });
+      const pastor = !!chosen && chosen.value === 'pastor';
+      document.getElementById('emailInput').required = pastor;
+      document.getElementById('emailHint').textContent = pastor ? '' : '(optional)';
+    }
+    radios.forEach(function (radio) { radio.addEventListener('change', sync); });
+    sync();
+  })();
+</script>
+{% endblock %}

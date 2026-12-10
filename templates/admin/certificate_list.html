@@ -13,9 +13,14 @@
 {% if auth_certificate %}
 <div class="pg-card mb-3" style="border-left:4px solid #667eea;">
   <div class="d-flex justify-content-between align-items-center mb-3">
-    <span class="pg-section-title mb-0">Certificate Authentication Result</span>
+    <span class="pg-section-title mb-0">Certificate Check Result</span>
     <a class="pg-btn-outline pg-btn-sm" href="{% url 'admin_certificate_list' %}">Clear</a>
   </div>
+  {% if auth_certificate.is_valid %}
+    <div class="pg-notice-success mb-3">Certificate record found. It is currently valid.</div>
+  {% else %}
+    <div class="pg-notice-danger mb-3">Certificate record found, but it has been revoked.</div>
+  {% endif %}
   <div class="row g-3">
     <div class="col-md-3"><span class="pg-label">Number</span><div class="pg-value"><code style="color:#667eea;">{{ auth_certificate.certificate_number }}</code></div></div>
     <div class="col-md-3"><span class="pg-label">Service</span><div class="pg-value">{{ auth_certificate.service_type }}</div></div>
@@ -39,16 +44,22 @@
   {% endif %}
   {% endwith %}
 </div>
+{% elif auth_not_found %}
+<div class="pg-card mb-3 pg-notice-danger">
+  <div style="font-weight:700;">Certificate Not Found</div>
+  <div>No certificate record matches <code>{{ auth_number }}</code>. Check the number and try again.</div>
+</div>
 {% endif %}
 
 <div class="pg-card mb-3">
-  <form method="get" class="row g-2">
+  <form method="post" action="{% url 'admin_certificate_authenticate' %}" class="row g-2">
+    {% csrf_token %}
     <div class="col-md-5">
-      <label class="pg-label">Authenticate Certificate</label>
-      <input type="text" name="auth" class="pg-input" placeholder="Enter certificate number to authenticate…" value="">
+      <label class="pg-label" for="certificate_number">Check if Certificate Is Real</label>
+      <input id="certificate_number" type="text" name="certificate_number" class="pg-input" placeholder="Enter certificate number…" required>
     </div>
     <div class="col-md-3 d-flex align-items-end">
-      <button class="pg-btn-primary" type="submit" formaction="{% url 'admin_certificate_authenticate' %}" formmethod="post">Authenticate</button>
+      <button class="pg-btn-primary" type="submit">Check Certificate</button>
     </div>
   </form>
 </div>

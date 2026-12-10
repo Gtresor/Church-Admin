@@ -62,23 +62,6 @@ def send_welcome(person, username, temp_password=None):
 # Wedding notifications
 # ---------------------------------------------------------------------------
 
-def send_partner_invite(wrequest, invite_url):
-    """Send wedding consent invite link to the partner."""
-    if wrequest.partner:
-        to = wrequest.partner.email
-    elif wrequest.partner_non_member_data:
-        to = wrequest.partner_non_member_data.get("email", "")
-    else:
-        to = ""
-    submitter_name = f"{wrequest.submitter.first_name} {wrequest.submitter.last_name}".strip()
-    _send(
-        subject="You've Been Invited to Confirm a Wedding Request",
-        to_email=to,
-        template_name="partner_invite",
-        context={"wrequest": wrequest, "invite_url": invite_url, "submitter_name": submitter_name},
-    )
-
-
 def notify_admin_new_wedding_request(wrequest, review_url):
     """Notify admin staff of a new pending wedding request."""
     to = getattr(settings, "STAFF_NOTIFICATION_EMAIL", "")
@@ -198,27 +181,80 @@ def notify_admin_new_dedication(dedication, review_url):
 
 
 def send_dedication_status(dedication, action):
-    """Notify parent of a dedication status change."""
-    parent = dedication.mother or dedication.father
-    to = parent.email if parent else ""
-    if not to:
-        return
+    """Email each parent who has an email address about a dedication status change."""
     labels = {
         "approve": ("Baby Dedication Request Approved", "approved"),
         "reject": ("Update on Your Baby Dedication Request", "declined"),
+        "cancel": ("Update on Your Baby Dedication Request", "cancelled"),
         "schedule": ("Baby Dedication Has Been Scheduled", "scheduled"),
         "complete": ("Baby Dedication Record Updated", "completed"),
     }
     subject, status_label = labels.get(action, ("Update on Your Baby Dedication Request", action))
     child_name = f"{dedication.child.first_name} {dedication.child.last_name}".strip()
+    sent_to = set()
+    for parent in (dedication.father, dedication.mother):
+        to = (parent.email or "").strip().lower() if parent else ""
+        if not to or to in sent_to:
+            continue
+        sent_to.add(to)
+        _send(
+            subject=subject,
+            to_email=to,
+            template_name="dedication_status",
+            context={
+                "dedication": dedication,
+                "child_name": child_name,
+                "status_label": status_label,
+                "name": parent.first_name,
+            },
+        )
+
+
+# ---------------------------------------------------------------------------
+# Pastor (officiant) and counselling notifications
+# ---------------------------------------------------------------------------
+
+def notify_admin_officiant_declined(officiant, kind, record, reason, review_url):
+    """Tell the church office that a pastor declined a service, so it can be reassigned."""
+    to = getattr(settings, "STAFF_NOTIFICATION_EMAIL", "")
+    if not to:
+        return
+    when = getattr(record, "baptism_date", None) or getattr(record, "dedication_date", None) or getattr(record, "wedding_date", None)
+    _send(
+        subject=f"Officiant needed — {officiant} declined the {kind} of {record}",
+        to_email=to,
+        template_name="admin_officiant_declined",
+        context={"officiant": officiant, "kind": kind, "record": record, "reason": reason,
+                 "when": when, "review_url": review_url},
+    )
+
+
+def send_officiant_update(officiant, subject, message, details=None):
+    """Email a pastor about an assignment, a change or a cancellation."""
+    user = getattr(officiant, "user", None) if officiant else None
+    to = (user.email or "").strip() if user else ""
+    if not to:
+        return
     _send(
         subject=subject,
         to_email=to,
-        template_name="dedication_status",
-        context={
-            "dedication": dedication,
-            "child_name": child_name,
-            "status_label": status_label,
-            "name": parent.first_name,
-        },
+        template_name="officiant_update",
+        context={"name": str(officiant), "message": message, "details": details or []},
     )
+
+
+def send_counselling_update(session, message):
+    """Email both partners about a counselling session being booked, moved or cancelled."""
+    wedding = session.wedding
+    sent = set()
+    for person in (wedding.groom, wedding.bride):
+        to = (person.email or "").strip().lower() if person else ""
+        if not to or to in sent:
+            continue
+        sent.add(to)
+        _send(
+            subject="Pre-marital counselling session",
+            to_email=to,
+            template_name="counselling_session",
+            context={"name": person.first_name, "session": session, "message": message},
+        )

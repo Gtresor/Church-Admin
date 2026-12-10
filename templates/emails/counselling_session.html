@@ -1,0 +1,14 @@
+{% extends "emails/_base.html" %}
+{% block body %}
+<p style="font-size:15px;margin:0 0 8px 0;">Dear {{ name }},</p>
+<p style="font-size:14px;color:#4a5568;line-height:1.6;margin:0 0 20px 0;">{{ message }}</p>
+<div style="background:#f0fff4;border-left:4px solid #38a169;border-radius:6px;padding:16px 20px;margin:0 0 24px 0;">
+  <table style="font-size:13px;color:#276749;" cellpadding="0" cellspacing="0">
+    <tr><td style="padding:3px 12px 3px 0;font-weight:600;">Date</td><td>{{ session.date|date:"l, d F Y" }}{% if session.time %} at {{ session.time|time:"H:i" }}{% endif %}</td></tr>
+    {% if session.location %}<tr><td style="padding:3px 12px 3px 0;font-weight:600;">Place</td><td>{{ session.location }}</td></tr>{% endif %}
+    {% if session.officiant %}<tr><td style="padding:3px 12px 3px 0;font-weight:600;">Pastor</td><td>{{ session.officiant }}</td></tr>{% endif %}
+    {% if session.topic %}<tr><td style="padding:3px 12px 3px 0;font-weight:600;">Topic</td><td>{{ session.topic }}</td></tr>{% endif %}
+  </table>
+</div>
+<p style="font-size:13px;color:#718096;margin:0;">Both partners are expected to attend. Contact the church office if you cannot make it.</p>
+{% endblock %}

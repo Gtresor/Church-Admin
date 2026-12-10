@@ -1,0 +1,68 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="pg-page">
+
+<div class="pg-card mb-3" style="border-left:4px solid #0f172a;">
+  <div class="d-flex justify-content-between align-items-center">
+    <div>
+      <h4 class="mb-0" style="color:#1a202c;font-weight:700;">Sign-in History</h4>
+      <div class="pg-gradient-accent"></div>
+      <p class="mb-0 mt-1" style="color:#718096;font-size:0.85rem;">Every sign-in attempt from the last {{ keep_days }} days. Many failures for one username can mean someone is guessing passwords.</p>
+    </div>
+    <a href="{% url 'system_dashboard' %}" class="pg-btn-outline">Back</a>
+  </div>
+</div>
+
+<div class="pg-card mb-3">
+  <form class="row g-2">
+    <div class="col-md-4"><label class="pg-label">Username</label><input name="q" value="{{ q }}" class="pg-input" placeholder="Search username…"></div>
+    <div class="col-md-3"><label class="pg-label">Result</label>
+      <select name="result" class="pg-select">
+        <option value="all" {% if result == 'all' %}selected{% endif %}>All</option>
+        <option value="failed" {% if result == 'failed' %}selected{% endif %}>Failed only</option>
+        <option value="success" {% if result == 'success' %}selected{% endif %}>Successful only</option>
+      </select>
+    </div>
+    <div class="col-md-3"><label class="pg-label">Period</label>
+      <select name="days" class="pg-select">
+        <option value="1" {% if days == '1' %}selected{% endif %}>Last 24 hours</option>
+        <option value="7" {% if days == '7' %}selected{% endif %}>Last 7 days</option>
+        <option value="30" {% if days == '30' %}selected{% endif %}>Last 30 days</option>
+        <option value="all" {% if days == 'all' %}selected{% endif %}>Everything kept</option>
+      </select>
+    </div>
+    <div class="col-md-2 d-flex align-items-end"><button class="pg-btn-primary w-100">Filter</button></div>
+  </form>
+</div>
+
+<div class="pg-card">
+  <div class="table-responsive">
+    <table class="pg-table">
+      <thead><tr><th>When</th><th>Username</th><th>Result</th><th>Account</th><th>IP address</th></tr></thead>
+      <tbody>
+      {% for event in page_obj %}
+        <tr>
+          <td>{{ event.created_at|date:"d M Y H:i:s" }}</td>
+          <td style="font-weight:600;">{{ event.username|default:"(blank)" }}</td>
+          <td>{% if event.succeeded %}<span class="pg-status-badge pg-status-active">Signed in</span>{% else %}<span class="pg-status-badge" style="background:#fee2e2;color:#991b1b;">Failed</span>{% endif %}</td>
+          <td>{% if event.user %}<a href="{% url 'admin_user_edit' event.user.id %}">{{ event.user.username }}</a>{% if not event.user.is_active %} <span style="color:#a0aec0;">(inactive)</span>{% endif %}{% else %}<span style="color:#a0aec0;">No such account</span>{% endif %}</td>
+          <td>{{ event.ip_address|default:"-" }}</td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="5"><div class="pg-empty">No sign-in attempts match.</div></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if page_obj.has_other_pages %}
+  <div class="d-flex justify-content-between align-items-center mt-3" style="font-size:0.85rem;">
+    <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+    <div class="d-flex gap-2">
+      {% if page_obj.has_previous %}<a class="pg-btn-outline pg-btn-sm" href="?{{ page_query }}&page={{ page_obj.previous_page_number }}">Previous</a>{% endif %}
+      {% if page_obj.has_next %}<a class="pg-btn-outline pg-btn-sm" href="?{{ page_query }}&page={{ page_obj.next_page_number }}">Next</a>{% endif %}
+    </div>
+  </div>
+  {% endif %}
+</div>
+</div>
+{% endblock %}

@@ -8,42 +8,55 @@
 
     <div class="list-group list-group-flush">
       {% if user.is_staff %}
-        <a href="{% url 'admin_dashboard' %}" class="list-group-item list-group-item-action side-link {% if current_url == 'admin_dashboard' %}active{% endif %}">Dashboard</a>
-        <a href="{% url 'admin_notifications' %}" class="list-group-item list-group-item-action side-link d-flex justify-content-between align-items-center {% if current_url == 'admin_notifications' %}active{% endif %}">
-          <span>Activity Log</span>
-          {% if notif_unread_count %}<span class="badge rounded-pill" style="background:linear-gradient(135deg,#667eea,#764ba2);font-size:0.7rem;">{{ notif_unread_count }}</span>{% endif %}
-        </a>
+        {% if user.is_superuser %}
+        <a href="{% url 'system_dashboard' %}" class="list-group-item list-group-item-action side-link {% if current_url == 'system_dashboard' %}active{% endif %}">Dashboard</a>
+        <a href="{% url 'system_login_history' %}" class="list-group-item list-group-item-action side-link {% if current_url == 'system_login_history' %}active{% endif %}">Sign-in History</a>
+        {% endif %}
+        
 
         <button class="list-group-item list-group-item-action side-group-toggle {% if current_url == 'admin_person_list' or current_url == 'admin_user_list' or current_url == 'admin_user_edit' or current_url == 'admin_member_list' or current_url == 'admin_member_create' or current_url == 'admin_member_edit' or current_url == 'admin_kid_list' or current_url == 'admin_kid_create' or current_url == 'admin_kid_edit' or current_url == 'admin_visitor_list' or current_url == 'admin_visitor_register' or current_url == 'admin_officiant_list' or current_url == 'admin_officiant_create' or current_url == 'admin_officiant_edit' %}is-open{% endif %}" type="button" data-bs-toggle="collapse" data-bs-target="#peopleNav{{ suffix }}" aria-expanded="{% if current_url == 'admin_person_list' or current_url == 'admin_user_list' or current_url == 'admin_user_edit' or current_url == 'admin_member_list' or current_url == 'admin_member_create' or current_url == 'admin_member_edit' or current_url == 'admin_kid_list' or current_url == 'admin_kid_create' or current_url == 'admin_kid_edit' or current_url == 'admin_visitor_list' or current_url == 'admin_visitor_register' or current_url == 'admin_officiant_list' or current_url == 'admin_officiant_create' or current_url == 'admin_officiant_edit' %}true{% else %}false{% endif %}">
-          People Data
+          People
         </button>
         <div id="peopleNav{{ suffix }}" class="collapse {% if current_url == 'admin_person_list' or current_url == 'admin_user_list' or current_url == 'admin_user_edit' or current_url == 'admin_member_list' or current_url == 'admin_member_create' or current_url == 'admin_member_edit' or current_url == 'admin_kid_list' or current_url == 'admin_kid_create' or current_url == 'admin_kid_edit' or current_url == 'admin_visitor_list' or current_url == 'admin_visitor_register' or current_url == 'admin_officiant_list' or current_url == 'admin_officiant_create' or current_url == 'admin_officiant_edit' %}show{% endif %}">
           <a href="{% url 'admin_person_list' %}" class="list-group-item list-group-item-action side-sublink {% if current_url == 'admin_person_list' %}active{% endif %}">People</a>
           <a href="{% url 'admin_member_list' %}" class="list-group-item list-group-item-action side-sublink {% if current_url == 'admin_member_list' or current_url == 'admin_member_create' or current_url == 'admin_member_edit' %}active{% endif %}">Members</a>
-          <a href="{% url 'admin_kid_list' %}" class="list-group-item list-group-item-action side-sublink {% if current_url == 'admin_kid_list' or current_url == 'admin_kid_create' or current_url == 'admin_kid_edit' %}active{% endif %}">Kids</a>
           <a href="{% url 'admin_visitor_list' %}" class="list-group-item list-group-item-action side-sublink {% if current_url == 'admin_visitor_list' or current_url == 'admin_visitor_register' %}active{% endif %}">Visitors</a>
           <a href="{% url 'admin_officiant_list' %}" class="list-group-item list-group-item-action side-sublink {% if current_url == 'admin_officiant_list' or current_url == 'admin_officiant_create' or current_url == 'admin_officiant_edit' %}active{% endif %}">Officiants</a>
           <a href="{% url 'admin_user_list' %}" class="list-group-item list-group-item-action side-sublink {% if current_url == 'admin_user_list' or current_url == 'admin_user_edit' %}active{% endif %}">Accounts</a>
         </div>
 
-        <button class="list-group-item list-group-item-action side-group-toggle {% if current_url == 'admin_baptism_list' or current_url == 'admin_baptism_create' or current_url == 'admin_baptism_review' or current_url == 'admin_dedication_list' or current_url == 'admin_dedication_review' or current_url == 'admin_wedding_list' or current_url == 'admin_wedding_create' or current_url == 'admin_wedding_review' %}is-open{% endif %}" type="button" data-bs-toggle="collapse" data-bs-target="#sacramentsNav{{ suffix }}" aria-expanded="{% if current_url == 'admin_baptism_list' or current_url == 'admin_baptism_create' or current_url == 'admin_baptism_review' or current_url == 'admin_dedication_list' or current_url == 'admin_dedication_review' or current_url == 'admin_wedding_list' or current_url == 'admin_wedding_create' or current_url == 'admin_wedding_review' %}true{% else %}false{% endif %}">
+        <button class="list-group-item list-group-item-action side-group-toggle {% if current_url == 'admin_baptism_list' or current_url == 'admin_baptism_create' or current_url == 'admin_baptism_review' or current_url == 'admin_dedication_list' or current_url == 'admin_dedication_create' or current_url == 'admin_dedication_review' or current_url == 'admin_wedding_list' or current_url == 'admin_wedding_create' or current_url == 'admin_wedding_review' %}is-open{% endif %}" type="button" data-bs-toggle="collapse" data-bs-target="#sacramentsNav{{ suffix }}" aria-expanded="{% if current_url == 'admin_baptism_list' or current_url == 'admin_baptism_create' or current_url == 'admin_baptism_review' or current_url == 'admin_dedication_list' or current_url == 'admin_dedication_create' or current_url == 'admin_dedication_review' or current_url == 'admin_wedding_list' or current_url == 'admin_wedding_create' or current_url == 'admin_wedding_review' %}true{% else %}false{% endif %}">
           Sacraments
         </button>
-        <div id="sacramentsNav{{ suffix }}" class="collapse {% if current_url == 'admin_baptism_list' or current_url == 'admin_baptism_create' or current_url == 'admin_baptism_review' or current_url == 'admin_dedication_list' or current_url == 'admin_dedication_review' or current_url == 'admin_wedding_list' or current_url == 'admin_wedding_create' or current_url == 'admin_wedding_review' %}show{% endif %}">
+        <div id="sacramentsNav{{ suffix }}" class="collapse {% if current_url == 'admin_baptism_list' or current_url == 'admin_baptism_create' or current_url == 'admin_baptism_review' or current_url == 'admin_dedication_list' or current_url == 'admin_dedication_create' or current_url == 'admin_dedication_review' or current_url == 'admin_wedding_list' or current_url == 'admin_wedding_create' or current_url == 'admin_wedding_review' %}show{% endif %}">
           <a href="{% url 'admin_baptism_list' %}" class="list-group-item list-group-item-action side-sublink {% if current_url == 'admin_baptism_list' or current_url == 'admin_baptism_create' or current_url == 'admin_baptism_review' %}active{% endif %}">Baptisms</a>
-          <a href="{% url 'admin_dedication_list' %}" class="list-group-item list-group-item-action side-sublink {% if current_url == 'admin_dedication_list' or current_url == 'admin_dedication_review' %}active{% endif %}">Dedications</a>
+          <a href="{% url 'admin_dedication_list' %}" class="list-group-item list-group-item-action side-sublink {% if current_url == 'admin_dedication_list' or current_url == 'admin_dedication_create' or current_url == 'admin_dedication_review' %}active{% endif %}">Dedications</a>
           <a href="{% url 'admin_wedding_list' %}" class="list-group-item list-group-item-action side-sublink {% if current_url == 'admin_wedding_list' or current_url == 'admin_wedding_create' or current_url == 'admin_wedding_review' %}active{% endif %}">Weddings</a>
         </div>
 
-        <button class="list-group-item list-group-item-action side-group-toggle {% if current_url == 'admin_certificate_list' or current_url == 'admin_scheduling' or current_url == 'admin_calendar' or current_url == 'admin_reports' or current_url == 'admin_report_download' %}is-open{% endif %}" type="button" data-bs-toggle="collapse" data-bs-target="#recordsNav{{ suffix }}" aria-expanded="{% if current_url == 'admin_certificate_list' or current_url == 'admin_scheduling' or current_url == 'admin_calendar' or current_url == 'admin_reports' or current_url == 'admin_report_download' %}true{% else %}false{% endif %}">
+        <button class="list-group-item list-group-item-action side-group-toggle {% if current_url == 'admin_certificate_list' or current_url == 'admin_scheduling' or current_url == 'admin_calendar' or current_url == 'admin_reports' or current_url == 'admin_report_download' or current_url == 'admin_deleted_records' or current_url == 'system_analytics' %}is-open{% endif %}" type="button" data-bs-toggle="collapse" data-bs-target="#recordsNav{{ suffix }}" aria-expanded="{% if current_url == 'admin_certificate_list' or current_url == 'admin_scheduling' or current_url == 'admin_calendar' or current_url == 'admin_reports' or current_url == 'admin_report_download' or current_url == 'admin_deleted_records' or current_url == 'system_analytics' %}true{% else %}false{% endif %}">
           Records & Reports
         </button>
-        <div id="recordsNav{{ suffix }}" class="collapse {% if current_url == 'admin_certificate_list' or current_url == 'admin_scheduling' or current_url == 'admin_calendar' or current_url == 'admin_reports' or current_url == 'admin_report_download' %}show{% endif %}">
+        <div id="recordsNav{{ suffix }}" class="collapse {% if current_url == 'admin_certificate_list' or current_url == 'admin_scheduling' or current_url == 'admin_calendar' or current_url == 'admin_reports' or current_url == 'admin_report_download' or current_url == 'admin_deleted_records' or current_url == 'system_analytics' %}show{% endif %}">
           <a href="{% url 'admin_certificate_list' %}" class="list-group-item list-group-item-action side-sublink {% if current_url == 'admin_certificate_list' %}active{% endif %}">Certificates</a>
           <a href="{% url 'admin_scheduling' %}" class="list-group-item list-group-item-action side-sublink {% if current_url == 'admin_scheduling' %}active{% endif %}">Scheduling</a>
           <a href="{% url 'admin_calendar' %}" class="list-group-item list-group-item-action side-sublink {% if current_url == 'admin_calendar' %}active{% endif %}">Calendar</a>
           <a href="{% url 'admin_report_download' %}" class="list-group-item list-group-item-action side-sublink {% if current_url == 'admin_report_download' %}active{% endif %}">Download Reports</a>
+          {% if request.user.is_superuser %}
+          <a href="{% url 'system_analytics' %}" class="list-group-item list-group-item-action side-sublink {% if current_url == 'system_analytics' %}active{% endif %}">Analytics</a>
+          <a href="{% url 'admin_deleted_records' %}" class="list-group-item list-group-item-action side-sublink {% if current_url == 'admin_deleted_records' or current_url == 'admin_delete_review' %}active{% endif %}">Deleted Records</a>
+          {% endif %}
         </div>
+      {% elif is_pastor %}
+        <a href="{% url 'pastor_dashboard' %}" class="list-group-item list-group-item-action side-link {% if current_url == 'pastor_dashboard' %}active{% endif %}">Dashboard</a>
+        <a href="{% url 'pastor_schedule' %}" class="list-group-item list-group-item-action side-link {% if current_url == 'pastor_schedule' or current_url == 'pastor_day_sheet' %}active{% endif %}">My Schedule</a>
+        <a href="{% url 'pastor_counselling' %}" class="list-group-item list-group-item-action side-link {% if current_url == 'pastor_counselling' or current_url == 'pastor_counselling_couple' %}active{% endif %}">Counselling</a>
+        <a href="{% url 'pastor_tasks' %}" class="list-group-item list-group-item-action side-link {% if current_url == 'pastor_tasks' %}active{% endif %}">Baptism Preparation</a>
+        <a href="{% url 'pastor_availability' %}" class="list-group-item list-group-item-action side-link {% if current_url == 'pastor_availability' %}active{% endif %}">Availability</a>
+        <a href="{% url 'pastor_notifications' %}" class="list-group-item list-group-item-action side-link d-flex justify-content-between align-items-center {% if current_url == 'pastor_notifications' %}active{% endif %}">
+          <span>Notifications</span>{% if member_notif_unread_count %}<span class="badge rounded-pill bg-primary">{{ member_notif_unread_count }}</span>{% endif %}
+        </a>
+        <a href="{% url 'pastor_account' %}" class="list-group-item list-group-item-action side-link {% if current_url == 'pastor_account' %}active{% endif %}">My Profile</a>
       {% else %}
         <a href="{% url 'member_dashboard' %}" class="list-group-item list-group-item-action side-link {% if current_url == 'member_dashboard' %}active{% endif %}">Dashboard</a>
         <a href="{% url 'member_notifications' %}" class="list-group-item list-group-item-action side-link d-flex justify-content-between align-items-center {% if current_url == 'member_notifications' %}active{% endif %}">
@@ -61,7 +74,7 @@
         </div>
 
         <a href="{% url 'member_certificate_list' %}" class="list-group-item list-group-item-action side-link {% if current_url == 'member_certificate_list' %}active{% endif %}">Certificates</a>
-      {% endif %}
+        {% endif %}
     </div>
 
   </div>

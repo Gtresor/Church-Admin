@@ -253,15 +253,18 @@
             {% else %}Select from existing records or enable manual registration.{% endif %}
           </p>
 
-          <label class="wf-label">Existing Groom</label>
-          <select id="groom_person_id" name="groom_person_id" class="wf-select mb-3" {% if is_edit %}disabled{% endif %}>
-            <option value="">-- Select Groom from System --</option>
-            {% for person in people %}
-            <option value="{{ person.id }}" data-is-member="{% if person.is_member %}1{% else %}0{% endif %}" {% if is_edit and wedding.groom.id == person.id %}selected{% endif %}>{{ person }} {% if person.is_member %}(Member){% else %}(Non-member){% endif %}</option>
-            {% endfor %}
-          </select>
-          {% if is_edit and wedding.groom %}
-          <input type="hidden" name="groom_person_id" value="{{ wedding.groom.id }}">
+          <label class="wf-label">Groom</label>
+          {% if is_edit %}
+          <div class="wf-input mb-3" style="background:#eef2f7;color:#4a5568;">{{ wedding.groom }} {% if wedding.groom.is_member %}(Member){% else %}(Non-member){% endif %}</div>
+          <input type="hidden" id="groom_person_id" name="groom_person_id" value="{{ wedding.groom.id }}" data-is-member="{% if wedding.groom.is_member %}1{% else %}0{% endif %}">
+          {% else %}
+          <div class="person-search mb-3" id="groom_search" data-url="{% url 'admin_person_search' %}" data-target="groom_person_id"
+               data-gender="Male" data-purpose="wedding" data-exclude-from="bride_person_id">
+            <input type="search" class="wf-input ps-input" placeholder="Type the groom's name, phone or email…" autocomplete="off"
+                   role="combobox" aria-expanded="false" aria-label="Search for the groom">
+            <div class="ps-results" role="listbox"></div>
+          </div>
+          <input type="hidden" id="groom_person_id" name="groom_person_id" value="" data-is-member="">
           {% endif %}
 
           <div id="groom_non_member_notice" class="wf-alert" style="background:#dbeafe;color:#1e40af;border:1px solid #bfdbfe;{% if is_edit and not wedding.groom.is_member %}{% else %}display:none;{% endif %}">
@@ -320,15 +323,18 @@
             {% else %}Select from existing records or enable manual registration.{% endif %}
           </p>
 
-          <label class="wf-label">Existing Bride</label>
-          <select id="bride_person_id" name="bride_person_id" class="wf-select mb-3" {% if is_edit %}disabled{% endif %}>
-            <option value="">-- Select Bride from System --</option>
-            {% for person in people %}
-            <option value="{{ person.id }}" data-is-member="{% if person.is_member %}1{% else %}0{% endif %}" {% if is_edit and wedding.bride.id == person.id %}selected{% endif %}>{{ person }} {% if person.is_member %}(Member){% else %}(Non-member){% endif %}</option>
-            {% endfor %}
-          </select>
-          {% if is_edit and wedding.bride %}
-          <input type="hidden" name="bride_person_id" value="{{ wedding.bride.id }}">
+          <label class="wf-label">Bride</label>
+          {% if is_edit %}
+          <div class="wf-input mb-3" style="background:#eef2f7;color:#4a5568;">{{ wedding.bride }} {% if wedding.bride.is_member %}(Member){% else %}(Non-member){% endif %}</div>
+          <input type="hidden" id="bride_person_id" name="bride_person_id" value="{{ wedding.bride.id }}" data-is-member="{% if wedding.bride.is_member %}1{% else %}0{% endif %}">
+          {% else %}
+          <div class="person-search mb-3" id="bride_search" data-url="{% url 'admin_person_search' %}" data-target="bride_person_id"
+               data-gender="Female" data-purpose="wedding" data-exclude-from="groom_person_id">
+            <input type="search" class="wf-input ps-input" placeholder="Type the bride's name, phone or email…" autocomplete="off"
+                   role="combobox" aria-expanded="false" aria-label="Search for the bride">
+            <div class="ps-results" role="listbox"></div>
+          </div>
+          <input type="hidden" id="bride_person_id" name="bride_person_id" value="" data-is-member="">
           {% endif %}
 
           <div id="bride_non_member_notice" class="wf-alert" style="background:#dbeafe;color:#1e40af;border:1px solid #bfdbfe;{% if is_edit and not wedding.bride.is_member %}{% else %}display:none;{% endif %}">
@@ -388,19 +394,49 @@
         </div>
         <div class="col-lg-8">
           <div class="row g-3">
+            {% if is_edit %}
+            <div class="col-md-8">
+              <label class="wf-label">Date &amp; Officiant</label>
+              <div class="wf-form-text" style="margin-top:0.35rem;">
+                {{ wedding.wedding_date|date:'d M Y'|default:'Not scheduled' }}{% if wedding.wedding_time %} at {{ wedding.wedding_time|time:'H:i' }}{% endif %}
+                &middot; {{ wedding.officiant_display|default:'No officiant' }}<br>
+                To change these, use <strong>Schedule</strong> on the wedding page.
+              </div>
+            </div>
+            {% else %}
             <div class="col-md-4">
-              <label class="wf-label">Wedding Date</label>
-              <input type="date" name="wedding_date" class="wf-input" required value="{% if is_edit %}{{ wedding.wedding_date|date:'Y-m-d' }}{% endif %}">
+              <label class="wf-label" for="weddingSlotSelect">Wedding Slot</label>
+              <select name="available_slot" id="weddingSlotSelect" class="wf-select" required>
+                <option value="">{% if wedding_slots %}Select slot{% else %}No open slots: create one{% endif %}</option>
+                {% for slot in wedding_slots %}
+                <option value="{{ slot.id }}">{{ slot.date|date:'D d M Y' }}{% if slot.time %} at {{ slot.time|time:'H:i' }}{% endif %}</option>
+                {% endfor %}
+                <option value="{{ new_slot_choice }}" {% if not wedding_slots %}selected{% endif %}>+ Create a new slot…</option>
+              </select>
+            </div>
+            <div id="newSlotFields" class="col-md-4 d-none">
+              <div class="row g-2">
+                <div class="col-7">
+                  <label class="wf-label" for="newSlotDate">New slot date</label>
+                  <input type="date" id="newSlotDate" name="new_slot_date" class="wf-input" min="{{ today|date:'Y-m-d' }}">
+                </div>
+                <div class="col-5">
+                  <label class="wf-label" for="newSlotTime">Time</label>
+                  <input type="time" id="newSlotTime" name="new_slot_time" class="wf-input">
+                </div>
+              </div>
+              <div class="wf-form-text" style="margin-top:0.35rem;">The slot is added to Scheduling and booked for this wedding.</div>
             </div>
             <div class="col-md-4">
               <label class="wf-label">Officiant</label>
               <select name="officiant_id" class="wf-select" required>
                 <option value="">Select officiant</option>
                 {% for officiant in officiants %}
-                <option value="{{ officiant.id }}" {% if is_edit and selected_officiant_id == officiant.id|stringformat:'s' %}selected{% endif %}>{{ officiant }}</option>
+                <option value="{{ officiant.id }}">{{ officiant }}</option>
                 {% endfor %}
               </select>
             </div>
+            {% endif %}
             <div class="col-md-4">
               <label class="wf-label">Admin Comment</label>
               <textarea name="admin_comment" class="wf-input" rows="3">{% if is_edit %}{{ wedding.admin_comment }}{% endif %}</textarea>
@@ -442,23 +478,22 @@ const brideManualChurch = document.getElementById('bride_church_name');
 const groomExistingChurch = document.getElementById('groom_existing_church');
 const brideExistingChurch = document.getElementById('bride_existing_church');
 
-function syncManualVisibility(toggle, section, selectBox) {
+function syncManualVisibility(toggle, section, hiddenInput) {
+  const picker = document.getElementById(hiddenInput.id.replace('_person_id', '_search'));
   if (toggle.checked) {
     section.classList.remove('d-none');
-    selectBox.value = '';
-    selectBox.setAttribute('disabled', 'disabled');
+    if (picker && picker.personSearch) picker.personSearch.disable();
   } else {
     section.classList.add('d-none');
-    selectBox.removeAttribute('disabled');
+    if (picker && picker.personSearch) picker.personSearch.enable();
   }
 }
 
-function selectedPersonIsMember(selectBox) {
-  const selectedOption = selectBox.options[selectBox.selectedIndex];
-  if (!selectedOption || !selectedOption.value) {
+function selectedPersonIsMember(hiddenInput) {
+  if (!hiddenInput.value) {
     return null;
   }
-  return selectedOption.dataset.isMember === '1';
+  return hiddenInput.dataset.isMember === '1';
 }
 
 function syncChurchFields() {
@@ -511,8 +546,22 @@ brideToggle.addEventListener('change', function () {
   syncChurchFields();
 });
 
+const slotSelect = document.getElementById('weddingSlotSelect');
+const newSlotFields = document.getElementById('newSlotFields');
+function syncNewSlotFields() {
+  if (!slotSelect || !newSlotFields) return;
+  const creating = slotSelect.value === '{{ new_slot_choice }}';
+  newSlotFields.classList.toggle('d-none', !creating);
+  ['newSlotDate', 'newSlotTime'].forEach(function (id) {
+    const field = document.getElementById(id);
+    if (creating) field.setAttribute('required', 'required'); else field.removeAttribute('required');
+  });
+}
+if (slotSelect) { slotSelect.addEventListener('change', syncNewSlotFields); syncNewSlotFields(); }
+
 groomSelect.addEventListener('change', syncChurchFields);
 brideSelect.addEventListener('change', syncChurchFields);
 syncChurchFields();
 </script>
+{% include 'partials/person_search.html' %}
 {% endblock %}

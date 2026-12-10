@@ -212,6 +212,58 @@
       color: #94a3b8;
       margin-top: 0.2rem;
     }
+
+    .lookup-btn {
+      padding: 0.6rem 0.8rem;
+      height: 42px;
+    }
+
+    .lookup-status {
+      min-height: 1.25rem;
+      margin-top: 0.65rem;
+      font-size: 0.82rem;
+      color: #64748b;
+    }
+
+    .lookup-status.success { color: #166534; }
+    .lookup-status.error { color: #b91c1c; }
+
+    .lookup-methods {
+      display: flex;
+      gap: 0.75rem;
+      margin-bottom: 1rem;
+    }
+
+    .lookup-method {
+      flex: 1;
+      position: relative;
+    }
+
+    .lookup-method input {
+      position: absolute;
+      opacity: 0;
+    }
+
+    .lookup-method label {
+      display: block;
+      text-align: center;
+      padding: 0.65rem 0.75rem;
+      border: 1px solid #dfe6f1;
+      border-radius: 0.65rem;
+      background: #fff;
+      color: #4a5568;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .lookup-method input:checked + label {
+      border-color: #667eea;
+      background: #eef2ff;
+      color: #4c51bf;
+      box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.10);
+    }
+
+    .d-none { display: none !important; }
   </style>
 </head>
 <body>
@@ -235,73 +287,55 @@
 
       <form method="post" novalidate>
         {% csrf_token %}
+        <input type="hidden" id="registerPersonId" name="person_id" value="{{ form_data.person_id|default:'' }}">
+        <input type="hidden" id="registerLookupMethod" name="lookup_method" value="{{ form_data.lookup_method|default:'phone' }}">
 
-        <!-- Identity & Verification -->
+        <!-- Member Verification -->
         <div class="section-card">
-          <h6>Identity & Verification</h6>
-          <div class="row g-3">
-            <div class="col-md-4">
-              <label class="form-label">First Name</label>
-              <input type="text" name="first_name" class="form-control" value="{{ form_data.first_name|default:'' }}" required>
+          <h6>Find Your Member Record</h6>
+          <p class="form-text mb-3">Choose how you want to verify your member record.</p>
+          <div class="lookup-methods" role="radiogroup" aria-label="Verification method">
+            <div class="lookup-method">
+              <input id="lookupMethodPhone" type="radio" name="lookup_method_choice" value="phone" {% if form_data.lookup_method != 'email' %}checked{% endif %}>
+              <label for="lookupMethodPhone">Use Phone Number</label>
             </div>
-            <div class="col-md-4">
-              <label class="form-label">Last Name</label>
-              <input type="text" name="last_name" class="form-control" value="{{ form_data.last_name|default:'' }}" required>
-            </div>
-            <div class="col-md-4">
-              <label class="form-label">Date of Birth</label>
-              <input type="date" name="date_of_birth" class="form-control" value="{{ form_data.date_of_birth|default:'' }}" required>
-            </div>
-            <div class="col-md-6">
-              <label class="form-label">Phone (optional)</label>
-              <input type="text" name="phone" class="form-control" value="{{ form_data.phone|default:'' }}" placeholder="Use phone registered in church records">
-            </div>
-            <div class="col-md-6">
-              <label class="form-label">Email (optional)</label>
-              <input type="email" name="email" class="form-control" value="{{ form_data.email|default:'' }}" placeholder="Use email registered in church records">
-              <div class="form-text">Provide at least email or phone for member verification.</div>
+            <div class="lookup-method">
+              <input id="lookupMethodEmail" type="radio" name="lookup_method_choice" value="email" {% if form_data.lookup_method == 'email' %}checked{% endif %}>
+              <label for="lookupMethodEmail">Use Email Address</label>
             </div>
           </div>
-        </div>
-
-        <!-- Residence Information -->
-        <div class="section-card">
-          <h6>Residence Information</h6>
-          <div class="row g-3">
-            <div class="col-md-4"><label class="form-label">Nationality</label><input name="nationality" class="form-control" value="{{ form_data.nationality|default:'' }}"></div>
-            <div class="col-md-4"><label class="form-label">Country</label><input name="country" class="form-control" value="{{ form_data.country|default:'' }}"></div>
-            <div class="col-md-4"><label class="form-label">Province</label><input name="province" class="form-control" value="{{ form_data.province|default:'' }}"></div>
-            <div class="col-md-4"><label class="form-label">District</label><input name="district" class="form-control" value="{{ form_data.district|default:'' }}"></div>
-            <div class="col-md-4"><label class="form-label">Cell</label><input name="cell" class="form-control" value="{{ form_data.cell|default:'' }}"></div>
-            <div class="col-md-4"><label class="form-label">Village</label><input name="village" class="form-control" value="{{ form_data.village|default:'' }}"></div>
+          <div class="row g-3 align-items-end">
+            <div id="phoneLookupField" class="col-md-10">
+              <label class="form-label">Registered Phone</label>
+              <input id="registerPhoneLookup" type="text" name="phone" class="form-control" value="{{ form_data.phone|default:'' }}" placeholder="e.g. 078XXXXXXX">
+            </div>
+            <div id="emailLookupField" class="col-md-10 d-none">
+              <label class="form-label">Registered Email</label>
+              <input id="registerEmailLookup" type="email" name="email" class="form-control" value="{{ form_data.email|default:'' }}" placeholder="name@example.com">
+            </div>
+            <div class="col-md-2">
+              <button id="findMemberBtn" class="btn-submit lookup-btn" type="button">Continue</button>
+            </div>
           </div>
+          <div id="memberLookupStatus" class="lookup-status" role="status" aria-live="polite"></div>
         </div>
 
-        <!-- Family & Church Information -->
-        <div class="section-card">
-          <h6>Family & Church Information</h6>
+        <!-- Automatically filled identity -->
+        <div class="section-card d-none" id="memberProfileSection">
+          <h6>Verified Member Information</h6>
           <div class="row g-3">
-            <div class="col-md-4">
-              <label class="form-label">Marital Status</label>
-              <select id="registerMaritalStatus" name="marital_status" class="form-select">
-                <option value="Single" {% if form_data.marital_status == 'Single' or not form_data.marital_status %}selected{% endif %}>Single</option>
-                <option value="Married" {% if form_data.marital_status == 'Married' %}selected{% endif %}>Married</option>
-                <option value="Widowed" {% if form_data.marital_status == 'Widowed' %}selected{% endif %}>Widowed</option>
-                <option value="Divorced" {% if form_data.marital_status == 'Divorced' %}selected{% endif %}>Divorced</option>
-              </select>
-            </div>
-            <div class="col-md-8" id="registerSpouseNameWrap">
-              <label class="form-label">Spouse Name</label>
-              <input id="registerSpouseNameInput" name="spouse_name" class="form-control" value="{{ form_data.spouse_name|default:'' }}" placeholder="Required if married">
-            </div>
-            <div class="col-md-6"><label class="form-label">Occupation</label><input name="occupation" class="form-control" value="{{ form_data.occupation|default:'' }}"></div>
-            <div class="col-md-6"><label class="form-label">Emergency Contact Name</label><input name="emergency_contact_name" class="form-control" value="{{ form_data.emergency_contact_name|default:'' }}"></div>
-            <div class="col-md-6"><label class="form-label">Emergency Contact Phone</label><input name="emergency_contact_phone" class="form-control" value="{{ form_data.emergency_contact_phone|default:'' }}"></div>
+            <div class="col-md-4"><label class="form-label">First Name</label><input id="memberFirstName" type="text" class="form-control" readonly value="{{ form_data.first_name|default:'' }}"></div>
+            <div class="col-md-4"><label class="form-label">Last Name</label><input id="memberLastName" type="text" class="form-control" readonly value="{{ form_data.last_name|default:'' }}"></div>
+            <div class="col-md-4"><label class="form-label">Date of Birth</label><input id="memberDateOfBirth" type="date" class="form-control" readonly value="{{ form_data.date_of_birth|default:'' }}"></div>
+            <div class="col-md-4"><label class="form-label">Gender</label><input id="memberGender" type="text" class="form-control" readonly value="{{ form_data.gender|default:'' }}"></div>
+            <div class="col-md-4"><label class="form-label">District</label><input id="memberDistrict" type="text" class="form-control" readonly value="{{ form_data.district|default:'' }}"></div>
+            <div class="col-md-4"><label class="form-label">Phone</label><input id="memberPhone" type="text" class="form-control" readonly value="{{ form_data.phone|default:'' }}"></div>
+            <div class="col-md-4"><label class="form-label">Email</label><input id="memberEmail" type="text" class="form-control" readonly value="{{ form_data.email|default:'' }}"></div>
           </div>
         </div>
 
         <!-- Account Security -->
-        <div class="section-card">
+        <div class="section-card d-none" id="accountSecuritySection">
           <h6>Account Security</h6>
           <div class="row g-3">
             <div class="col-md-4">
@@ -331,7 +365,7 @@
           </div>
         </div>
 
-        <button class="btn-submit" type="submit">Create Account</button>
+        <button id="createAccountBtn" class="btn-submit" type="submit" disabled>Create Account</button>
       </form>
 
       <div class="register-footer">
@@ -344,20 +378,120 @@
 
   <script>
     (() => {
-      var maritalStatus = document.getElementById('registerMaritalStatus');
-      var spouseWrap = document.getElementById('registerSpouseNameWrap');
-      var spouseInput = document.getElementById('registerSpouseNameInput');
+      var lookupUrl = "{% url 'member_account_lookup' %}";
+      var phoneInput = document.getElementById('registerPhoneLookup');
+      var emailInput = document.getElementById('registerEmailLookup');
+      var findButton = document.getElementById('findMemberBtn');
+      var personIdInput = document.getElementById('registerPersonId');
+      var statusElement = document.getElementById('memberLookupStatus');
+      var createButton = document.getElementById('createAccountBtn');
+      var lookupMethodInput = document.getElementById('registerLookupMethod');
+      var phoneMethod = document.getElementById('lookupMethodPhone');
+      var emailMethod = document.getElementById('lookupMethodEmail');
+      var phoneField = document.getElementById('phoneLookupField');
+      var emailField = document.getElementById('emailLookupField');
+      var profileSection = document.getElementById('memberProfileSection');
+      var securitySection = document.getElementById('accountSecuritySection');
 
-      if (maritalStatus && spouseWrap && spouseInput) {
-        function syncSpouseField() {
-          var isMarried = maritalStatus.value === 'Married';
-          spouseWrap.style.display = isMarried ? '' : 'none';
-          spouseInput.required = isMarried;
-          if (!isMarried) spouseInput.value = '';
-        }
-        maritalStatus.addEventListener('change', syncSpouseField);
-        syncSpouseField();
+      function setLookupMethod(method) {
+        lookupMethodInput.value = method;
+        phoneField.classList.toggle('d-none', method !== 'phone');
+        emailField.classList.toggle('d-none', method !== 'email');
+        phoneInput.disabled = method !== 'phone';
+        emailInput.disabled = method !== 'email';
+        clearProfile();
       }
+
+      function setStatus(message, type) {
+        statusElement.textContent = message;
+        statusElement.className = 'lookup-status' + (type ? ' ' + type : '');
+      }
+
+      function setField(id, value) {
+        var field = document.getElementById(id);
+        if (field) field.value = value || '';
+      }
+
+      function clearProfile() {
+        personIdInput.value = '';
+        ['memberFirstName', 'memberLastName', 'memberDateOfBirth', 'memberGender',
+         'memberDistrict', 'memberPhone', 'memberEmail'].forEach(function(id) { setField(id, ''); });
+        createButton.disabled = true;
+        profileSection.classList.add('d-none');
+        securitySection.classList.add('d-none');
+      }
+
+      async function findMember() {
+        var method = lookupMethodInput.value;
+        var phone = method === 'phone' ? phoneInput.value.trim() : '';
+        var email = method === 'email' ? emailInput.value.trim() : '';
+        if (!phone && !email) {
+          clearProfile();
+          setStatus(method === 'phone'
+            ? 'Enter your registered phone number.'
+            : 'Enter your registered email address.', 'error');
+          return;
+        }
+
+        clearProfile();
+        findButton.disabled = true;
+        findButton.textContent = 'Finding...';
+        setStatus('Searching your member record...');
+
+        var params = new URLSearchParams();
+        if (phone) params.set('phone', phone);
+        if (email) params.set('email', email);
+
+        try {
+          var response = await fetch(lookupUrl + '?' + params.toString(), {
+            headers: { 'Accept': 'application/json' },
+            credentials: 'same-origin'
+          });
+          var data = await response.json();
+          if (!response.ok) {
+            if (response.status === 409 && data.login_url) {
+              statusElement.className = 'lookup-status error';
+              statusElement.textContent = '';
+              var message = document.createTextNode(data.error + ' ');
+              var loginLink = document.createElement('a');
+              loginLink.href = data.login_url;
+              loginLink.textContent = 'Log in';
+              loginLink.style.fontWeight = '700';
+              statusElement.appendChild(message);
+              statusElement.appendChild(loginLink);
+              findButton.disabled = false;
+              findButton.textContent = 'Find';
+              return;
+            }
+            throw new Error(data.error || 'Member record not found.');
+          }
+
+          personIdInput.value = data.person_id;
+          setField('memberFirstName', data.first_name);
+          setField('memberLastName', data.last_name);
+          setField('memberDateOfBirth', data.date_of_birth);
+          setField('memberGender', data.gender);
+          setField('memberDistrict', data.district);
+          setField('memberPhone', data.phone);
+          setField('memberEmail', data.email);
+          createButton.disabled = false;
+          profileSection.classList.remove('d-none');
+          securitySection.classList.remove('d-none');
+          setStatus('Member verified: ' + data.first_name + ' ' + data.last_name + '.', 'success');
+        } catch (error) {
+          setStatus(error.message, 'error');
+        } finally {
+          findButton.disabled = false;
+          findButton.textContent = 'Find';
+        }
+      }
+
+      findButton.addEventListener('click', findMember);
+      phoneInput.addEventListener('input', clearProfile);
+      emailInput.addEventListener('input', clearProfile);
+      phoneMethod.addEventListener('change', function() { setLookupMethod('phone'); });
+      emailMethod.addEventListener('change', function() { setLookupMethod('email'); });
+      setLookupMethod(lookupMethodInput.value === 'email' ? 'email' : 'phone');
 
       function setupPasswordToggle(btnId, inputId, openId, closedId) {
         var btn = document.getElementById(btnId);
@@ -381,5 +515,6 @@
       setupPasswordToggle('toggleRegisterConfirmPasswordBtn', 'registerConfirmPasswordInput', 'registerConfirmEyeOpenIcon', 'registerConfirmEyeClosedIcon');
     })();
   </script>
+{% include 'partials/required_marks.html' %}
 </body>
 </html>

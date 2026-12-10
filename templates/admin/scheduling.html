@@ -5,11 +5,50 @@
 <div class="pg-card mb-4" style="border-left:4px solid #667eea;">
   <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
     <div>
-      <h4 class="mb-0" style="color:#1a202c;font-weight:700;">Scheduling Interface</h4>
+      <h4 class="mb-0" style="color:#1a202c;font-weight:700;">Scheduling </h4>
       <div class="pg-gradient-accent"></div>
       <p class="mb-0 mt-1" style="color:#718096;font-size:0.88rem;">Manage available dates, blackout dates, and view scheduled services.</p>
     </div>
     <a href="{% url 'admin_calendar' %}?year={{ year }}&month={{ month }}" class="pg-btn-outline">View Calendar</a>
+  </div>
+</div>
+
+<div class="pg-card mb-4">
+  <div class="pg-section-title">
+    <svg class="pg-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#667eea" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+    Member Request Availability
+  </div>
+  <div class="row g-3">
+    {% for activity_type, label in activity_choices %}
+    <div class="col-lg-4">
+      <div class="pg-card-sm">
+        <div class="d-flex justify-content-between align-items-center gap-2">
+          <div>
+            <div style="font-weight:700;color:#1a202c;">{{ label }}</div>
+            {% if activity_type == 'Baptism' %}
+              {% if service_configs.Baptism.is_open %}<span class="pg-status-badge pg-status-approved">Open</span>{% else %}<span class="pg-status-badge pg-status-cancelled">Closed</span>{% endif %}
+            {% elif activity_type == 'Dedication' %}
+              {% if service_configs.Dedication.is_open %}<span class="pg-status-badge pg-status-approved">Open</span>{% else %}<span class="pg-status-badge pg-status-cancelled">Closed</span>{% endif %}
+            {% else %}
+              {% if service_configs.Wedding.is_open %}<span class="pg-status-badge pg-status-approved">Open</span>{% else %}<span class="pg-status-badge pg-status-cancelled">Closed</span>{% endif %}
+            {% endif %}
+          </div>
+          <form method="post" class="m-0">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="set_request_status">
+            <input type="hidden" name="activity_type" value="{{ activity_type }}">
+            {% if activity_type == 'Baptism' and service_configs.Baptism.is_open or activity_type == 'Dedication' and service_configs.Dedication.is_open or activity_type == 'Wedding' and service_configs.Wedding.is_open %}
+              <input type="hidden" name="is_open" value="closed">
+              <button class="pg-btn-danger pg-btn-sm">Close</button>
+            {% else %}
+              <input type="hidden" name="is_open" value="open">
+              <button class="pg-btn-success pg-btn-sm">Open</button>
+            {% endif %}
+          </form>
+        </div>
+      </div>
+    </div>
+    {% endfor %}
   </div>
 </div>
 
@@ -32,7 +71,7 @@
         </div>
         <div class="mb-2">
           <label class="pg-label">Date</label>
-          <input type="date" name="date" class="pg-input" required>
+          <input type="date" name="date" class="pg-input" min="{{ today|default:'' }}" required>
         </div>
         <div class="mb-3">
           <label class="pg-label">Time (weddings only)</label>
@@ -54,7 +93,7 @@
         <input type="hidden" name="action" value="add_blackout">
         <div class="mb-2">
           <label class="pg-label">Date</label>
-          <input type="date" name="date" class="pg-input" required>
+          <input type="date" name="date" class="pg-input" min="{{ today|default:'' }}" required>
         </div>
         <div class="mb-2">
           <label class="pg-label">Reason</label>
@@ -89,8 +128,8 @@
           </select>
         </div>
         <div class="row g-2 mb-2">
-          <div class="col-6"><label class="pg-label">Start Date</label><input type="date" name="start_date" class="pg-input" required></div>
-          <div class="col-6"><label class="pg-label">End Date</label><input type="date" name="end_date" class="pg-input" required></div>
+          <div class="col-6"><label class="pg-label">Start Date</label><input type="date" name="start_date" class="pg-input" min="{{ today|default:'' }}" required></div>
+          <div class="col-6"><label class="pg-label">End Date</label><input type="date" name="end_date" class="pg-input" min="{{ today|default:'' }}" required></div>
         </div>
         <p style="font-size:0.78rem;color:#718096;margin-bottom:0.75rem;">Creates slots for each day in the range.</p>
         <button class="pg-btn-primary w-100">Bulk Create</button>

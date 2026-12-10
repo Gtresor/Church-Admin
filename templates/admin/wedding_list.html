@@ -217,7 +217,6 @@
             <th>Submitter</th>
             <th>Partner</th>
             <th>Role</th>
-            <th>Consent</th>
             <th>Submitted</th>
             <th></th>
           </tr>
@@ -243,13 +242,6 @@
               {% endif %}
             </td>
             <td><span style="text-transform:capitalize;">{{ req.submitter_role }}</span></td>
-            <td>
-              {% if req.partner_consented %}
-                <span class="pg-status-badge pg-status-approved" style="font-size:0.72rem;">Consented</span>
-              {% else %}
-                <span class="pg-status-badge pg-status-pending" style="font-size:0.72rem;">Awaiting</span>
-              {% endif %}
-            </td>
             <td style="color:#718096;font-size:0.85rem;">{{ req.created_at|date:"d M Y" }}</td>
             <td>
               <a href="{% url 'admin_wedding_request_review' req.id %}" class="wl-btn-primary" style="padding:0.35rem 0.8rem;font-size:0.78rem;">Review</a>
@@ -370,15 +362,20 @@
                 </button>
                 <ul class="dropdown-menu dropdown-menu-end">
                   <li><a class="dropdown-item" href="{% url 'admin_wedding_review' item.id %}">Manage</a></li>
-                  <li><a class="dropdown-item" href="{% url 'admin_wedding_edit' item.id %}">Edit</a></li>
+                  {% if item.status != 'Cancelled' %}<li><a class="dropdown-item" href="{% url 'admin_wedding_edit' item.id %}">Edit</a></li>{% endif %}
                   <li><hr class="dropdown-divider"></li>
                   <li>
+                    <a class="dropdown-item text-danger" href="{% url 'admin_delete_review' 'wedding' item.id %}">Delete&hellip;</a>
+                  </li>
+                  <li>
+                    {% if item.status == 'Approved' or item.status == 'Scheduled' %}
                     <button type="button" class="dropdown-item text-danger"
                       data-bs-toggle="modal" data-bs-target="#cancelWeddingModal"
                       data-cancel-url="{% url 'admin_wedding_cancel' item.id %}"
                       data-couple="{{ item.groom }} &amp; {{ item.bride }}">
                       Cancel
                     </button>
+                    {% endif %}
                   </li>
                 </ul>
               </div>
@@ -404,6 +401,8 @@
       </div>
       <div class="modal-body p-4">
         <p style="color:#4a5568;font-size:0.9rem;">Cancel the wedding record for <strong id="cancelCoupleName"></strong>? This will free up the slot but keep the record.</p>
+        <label for="cancelWeddingReason" class="form-label">Cancellation reason</label>
+        <textarea id="cancelWeddingReason" name="admin_comment" class="form-control" rows="4" required></textarea>
       </div>
       <div class="modal-footer" style="border-top:1px solid #eef2f7;padding:1rem 1.5rem;">
         <button type="button" class="pg-btn-outline" data-bs-dismiss="modal">Keep</button>
@@ -421,6 +420,7 @@ document.getElementById('cancelWeddingModal').addEventListener('show.bs.modal', 
   var btn = event.relatedTarget;
   document.getElementById('cancelCoupleName').textContent = btn.dataset.couple || '';
   document.getElementById('cancelWeddingForm').action = btn.dataset.cancelUrl || '';
+  document.getElementById('cancelWeddingReason').value = '';
 });
 </script>
 {% endblock %}

@@ -1,0 +1,71 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="pg-page">
+
+<div class="pg-card mb-4" style="border-left:4px solid #0f172a;">
+  <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
+    <div>
+      <h3 class="mb-0" style="color:#1a202c;font-weight:700;">Analytics</h3>
+      <div class="pg-gradient-accent"></div>
+      <p class="mb-0 mt-1" style="color:#718096;font-size:0.88rem;">Accounts that need attention and the system's configuration and safety checks.</p>
+    </div>
+    <a href="{% url 'system_dashboard' %}" class="pg-btn-outline pg-btn-sm">System Dashboard</a>
+  </div>
+</div>
+
+<div class="row g-3 mb-4">
+  <!-- Needs attention -->
+  <div class="col-lg-7">
+    <div class="pg-card h-100">
+      <div class="pg-section-title">Needs your attention
+        {% if attention %}<span class="pg-status-badge pg-status-pending ms-auto" style="font-size:0.72rem;">{{ attention|length }}</span>{% endif %}
+      </div>
+      {% for item in attention %}
+      <div class="d-flex justify-content-between align-items-start gap-3 py-2" style="border-bottom:1px solid #eef2f7;">
+        <div>
+          <span class="sys-dot sys-dot-{{ item.level }}"></span>
+          <strong style="font-size:0.9rem;">{{ item.text }}</strong>
+          <div style="font-size:0.8rem;color:#718096;margin-left:16px;">{{ item.hint }}</div>
+        </div>
+        <a href="{{ item.url }}" class="pg-btn-outline pg-btn-sm text-nowrap">{{ item.action }}</a>
+      </div>
+      {% empty %}
+      <div class="pg-empty">Nothing needs attention. Accounts and sign-ins look normal.</div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <!-- Configuration checks -->
+  <div class="col-lg-5">
+    <div class="pg-card h-100">
+      <div class="pg-section-title">Configuration &amp; safety
+        <span class="pg-status-badge ms-auto" style="font-size:0.72rem;{% if failing_checks %}background:#fef3c7;color:#92400e;{% else %}background:#d1fae5;color:#065f46;{% endif %}">
+          {% if failing_checks %}{{ failing_checks }} to fix{% else %}All good{% endif %}
+        </span>
+      </div>
+      {% for check in checks %}
+      <div class="py-2" style="border-bottom:1px solid #eef2f7;">
+        <div style="font-size:0.88rem;font-weight:600;color:{% if check.ok %}#065f46{% else %}#92400e{% endif %};">
+          {% if check.ok %}&#10003;{% else %}&#9888;{% endif %} {{ check.label }}
+        </div>
+        <div style="font-size:0.8rem;color:#4a5568;">{{ check.detail }}</div>
+        {% if not check.ok and check.fix %}<div style="font-size:0.78rem;color:#718096;">Fix: {{ check.fix }}</div>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+</div>
+
+<style>
+  .sys-label { font-size:0.75rem;font-weight:600;color:#718096;text-transform:uppercase;letter-spacing:0.04em; }
+  .sys-number { font-size:2rem;font-weight:800;color:#1a202c;line-height:1.1; }
+  .sys-sub { font-size:0.75rem;color:#a0aec0;margin-top:0.25rem; }
+  .sys-dot { display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:middle; }
+  .sys-dot-danger { background:#dc2626; }
+  .sys-dot-warning { background:#f59e0b; }
+  .sys-dot-info { background:#3b82f6; }
+  .sys-dot-ok { background:#10b981; }
+</style>
+{% endblock %}

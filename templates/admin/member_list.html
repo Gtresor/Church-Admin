@@ -46,7 +46,6 @@
           <option value="">Choose bulk action</option>
           <option value="activate">Activate selected</option>
           <option value="deactivate">Deactivate selected</option>
-          <option value="delete">Delete selected</option>
           <option value="export_excel">Export selected to Excel</option>
           <option value="export_pdf">Export selected to PDF</option>
         </select>
@@ -98,10 +97,7 @@
           <td>
             <div class="d-flex gap-2">
               <a href="{% url 'admin_member_edit' member.id %}" class="pg-btn-outline pg-btn-sm">Edit</a>
-              <form method="post" action="{% url 'admin_member_delete' member.id %}" class="member-delete-form" data-member-name="{{ member }}">
-                {% csrf_token %}
-                <button type="button" class="pg-btn-danger pg-btn-sm open-delete-modal">Delete</button>
-              </form>
+              <a href="{% url 'admin_delete_review' 'member' member.id %}" class="pg-btn-danger pg-btn-sm">Delete&hellip;</a>
             </div>
           </td>
         </tr>
@@ -113,28 +109,6 @@
   </div>
 </div>
 {% include 'partials/pagination.html' with page_query=page_query %}
-
-<!-- Delete Modal -->
-<div id="deleteModalBackdrop" class="position-fixed top-0 start-0 w-100 h-100 d-none" style="background:rgba(0,0,0,0.45);z-index:1050;"></div>
-<div id="deleteModal" class="position-fixed top-50 start-50 translate-middle d-none" style="z-index:1060;width:min(92vw,460px);">
-  <div class="pg-modal-content">
-    <div class="pg-modal-header d-flex align-items-center justify-content-between">
-      <div class="d-flex align-items-center gap-2">
-        <div style="width:38px;height:38px;border-radius:999px;background:#fee2e2;color:#dc2626;display:flex;align-items:center;justify-content:center;font-weight:700;">!</div>
-        <h6 class="mb-0" style="font-weight:700;color:#1a202c;">Confirm Delete</h6>
-      </div>
-      <button type="button" id="closeDeleteModalBtn" class="pg-btn-outline pg-btn-sm">✕</button>
-    </div>
-    <div class="pg-modal-body">
-      <p class="mb-2" style="color:#1a202c;">You are about to delete <strong id="deleteMemberName"></strong>.</p>
-      <p class="mb-0" style="color:#718096;font-size:0.85rem;">If the member has sacramental history, the system will deactivate instead of deleting.</p>
-    </div>
-    <div class="pg-modal-footer d-flex justify-content-end gap-2">
-      <button type="button" id="cancelDeleteBtn" class="pg-btn-outline">Cancel</button>
-      <button type="button" id="confirmDeleteBtn" class="pg-btn-danger">Yes, Delete</button>
-    </div>
-  </div>
-</div>
 
 <!-- Bulk Modal -->
 <div id="bulkMemberModalBackdrop" class="position-fixed top-0 start-0 w-100 h-100 d-none" style="background:rgba(0,0,0,0.45);z-index:1050;"></div>
@@ -166,14 +140,6 @@
   const bulkForm = document.getElementById('bulkMembersForm');
   const bulkAction = document.getElementById('bulkMemberAction');
 
-  const modal = document.getElementById('deleteModal');
-  const backdrop = document.getElementById('deleteModalBackdrop');
-  const memberNameEl = document.getElementById('deleteMemberName');
-  const confirmBtn = document.getElementById('confirmDeleteBtn');
-  const cancelBtn = document.getElementById('cancelDeleteBtn');
-  const closeBtn = document.getElementById('closeDeleteModalBtn');
-  let pendingForm = null;
-
   const bulkModal = document.getElementById('bulkMemberModal');
   const bulkBackdrop = document.getElementById('bulkMemberModalBackdrop');
   const bulkActionLabel = document.getElementById('bulkMemberActionLabel');
@@ -192,24 +158,6 @@
     });
   });
 
-  function openModal(form) {
-    pendingForm = form;
-    memberNameEl.textContent = form.dataset.memberName || 'this member';
-    modal.classList.remove('d-none'); backdrop.classList.remove('d-none');
-  }
-  function closeModal() {
-    pendingForm = null;
-    modal.classList.add('d-none'); backdrop.classList.add('d-none');
-  }
-
-  document.querySelectorAll('.open-delete-modal').forEach((btn) => {
-    btn.addEventListener('click', (e) => { const f = e.target.closest('.member-delete-form'); if (f) openModal(f); });
-  });
-  confirmBtn.addEventListener('click', () => { if (pendingForm) pendingForm.submit(); });
-  cancelBtn.addEventListener('click', closeModal);
-  closeBtn.addEventListener('click', closeModal);
-  backdrop.addEventListener('click', closeModal);
-
   function openBulkModal(v) {
     bulkActionLabel.textContent = v.replace('_', ' ');
     bulkModal.classList.remove('d-none'); bulkBackdrop.classList.remove('d-none');
@@ -222,7 +170,7 @@
     bulkForm.addEventListener('submit', (e) => {
       const cnt = rowCheckboxes.filter((c) => c.checked).length;
       if (!bulkAction.value || !cnt) { e.preventDefault(); return; }
-      if (['activate','deactivate','delete'].includes(bulkAction.value)) { e.preventDefault(); openBulkModal(bulkAction.value); }
+      if (['activate','deactivate'].includes(bulkAction.value)) { e.preventDefault(); openBulkModal(bulkAction.value); }
     });
   }
   confirmBulkBtn.addEventListener('click', () => { closeBulkModal(); if (bulkForm) bulkForm.submit(); });

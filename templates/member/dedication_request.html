@@ -3,79 +3,172 @@
 <div class="pg-page">
 
 <div class="pg-card mb-3 pg-notice-info">
-  <h4 class="mb-0" style="color:#1a202c;font-weight:700;">Baby Dedication Request</h4>
+  <h4 class="mb-0" style="color:#1a202c;font-weight:700;">
+    {% if dedication %}Correct and Resubmit Dedication Request{% else %}Baby Dedication Request{% endif %}
+  </h4>
   <div class="pg-gradient-accent"></div>
 </div>
 
 <div class="pg-card">
+  {% if not dedication and service_config and not service_config.is_open %}
+  <div class="pg-card-sm pg-notice-danger">
+    <div style="font-weight:700;color:#991b1b;margin-bottom:0.25rem;">Dedication Service Not Open</div>
+    <div style="font-size:0.88rem;color:#991b1b;">The church is not accepting baby dedication requests at this time.</div>
+  </div>
+  {% else %}
+
+  {% if dedication and dedication.admin_comment %}
+  <div class="pg-card-sm mb-3 pg-notice-danger">
+    <div style="font-weight:700;color:#991b1b;margin-bottom:0.25rem;">Why it was not approved</div>
+    <div style="font-size:0.88rem;color:#991b1b;">{{ dedication.admin_comment }}</div>
+  </div>
+  {% endif %}
+
+  <div class="pg-card-sm mb-3 pg-notice-info">
+    <div style="font-size:0.88rem;color:#1e40af;">
+      Children are dedicated at {{ max_child_age }} years old or younger.
+      The church sets the dedication date and will let you know once it is scheduled.
+    </div>
+  </div>
+
   <form method="post">{% csrf_token %}
-    <div class="row g-3">
+
+    <h6 class="mb-2" style="font-weight:700;color:#2d3748;">You</h6>
+    <div class="row g-3 mb-4">
       <div class="col-md-4">
-        <label class="pg-label">Child First Name</label>
-        <input name="child_first_name" class="pg-input" required>
-      </div>
-      <div class="col-md-4">
-        <label class="pg-label">Child Last Name</label>
-        <input name="child_last_name" class="pg-input" required>
-      </div>
-      <div class="col-md-4">
-        <label class="pg-label">Child Gender</label>
-        <select name="child_gender" class="pg-select" required>
-          <option value="">Select</option>
-          <option>Male</option>
-          <option>Female</option>
-          <option>Other</option>
+        <label class="pg-label">I am the child's</label>
+        <select name="my_role" id="my_role" class="pg-select" required>
+          <option value="father" {% if form.my_role == 'father' %}selected{% endif %}>Father</option>
+          <option value="mother" {% if form.my_role == 'mother' %}selected{% endif %}>Mother</option>
         </select>
       </div>
-      <div class="col-md-4">
-        <label class="pg-label">Child Date of Birth</label>
-        <input type="date" name="child_date_of_birth" class="pg-input" required>
+    </div>
+
+    <h6 class="mb-2" style="font-weight:700;color:#2d3748;">The child</h6>
+    {% if family_children %}
+    <div class="d-flex gap-3 mb-2">
+      <label><input type="radio" name="child_mode" value="existing" {% if form.child_mode == 'existing' %}checked{% endif %}> One of my children already on record</label>
+      <label><input type="radio" name="child_mode" value="new" {% if form.child_mode != 'existing' %}checked{% endif %}> A new child</label>
+    </div>
+    <div class="row g-3 mb-3" data-child="existing">
+      <div class="col-md-6">
+        <select name="child_id" class="pg-select">
+          <option value="">-- Select child --</option>
+          {% for kid in family_children %}
+          <option value="{{ kid.id }}" {% if form.child_id == kid.id|stringformat:'s' %}selected{% endif %}>{{ kid }} (born {{ kid.date_of_birth|date:"d M Y" }})</option>
+          {% endfor %}
+        </select>
       </div>
-      <div class="col-md-4">
-        <label class="pg-label">Father Full Name</label>
-        <input name="father_name" class="pg-input" required>
+    </div>
+    {% else %}
+    <input type="hidden" name="child_mode" value="new">
+    {% endif %}
+    <div class="row g-3 mb-4" data-child="new">
+      <div class="col-md-3">
+        <label class="pg-label">First Name</label>
+        <input name="child_first_name" class="pg-input" value="{{ form.child_first_name|default:'' }}">
       </div>
-      <div class="col-md-4">
-        <label class="pg-label">Mother Full Name</label>
-        <input name="mother_name" class="pg-input" required>
+      <div class="col-md-3">
+        <label class="pg-label">Last Name</label>
+        <input name="child_last_name" class="pg-input" value="{{ form.child_last_name|default:'' }}">
       </div>
+      <div class="col-md-3">
+        <label class="pg-label">Gender</label>
+        <select name="child_gender" class="pg-select">
+          <option value="">Select</option>
+          <option value="Male" {% if form.child_gender == 'Male' %}selected{% endif %}>Male</option>
+          <option value="Female" {% if form.child_gender == 'Female' %}selected{% endif %}>Female</option>
+        </select>
+      </div>
+      <div class="col-md-3">
+        <label class="pg-label">Date of Birth</label>
+        <input type="date" name="child_date_of_birth" class="pg-input" value="{{ form.child_date_of_birth|default:'' }}">
+      </div>
+    </div>
+
+    <h6 class="mb-2" style="font-weight:700;color:#2d3748;">The other parent (<span id="other_role_label">mother</span>)</h6>
+    <div class="d-flex flex-wrap gap-3 mb-2">
+      <label><input type="radio" name="other_parent_mode" value="member" {% if form.other_parent_mode == 'member' %}checked{% endif %}> A church member</label>
+      <label><input type="radio" name="other_parent_mode" value="non_member" {% if form.other_parent_mode == 'non_member' %}checked{% endif %}> Not a church member</label>
+      <label><input type="radio" name="other_parent_mode" value="none" {% if form.other_parent_mode == 'none' %}checked{% endif %}> I am a single parent</label>
+    </div>
+    <div class="row g-3 mb-4" data-other="member">
+      <div class="col-md-6">
+        <select name="other_member_id" class="pg-select">
+          <option value="">-- Select member --</option>
+          {% for person in member_choices %}
+          <option value="{{ person.id }}" {% if form.other_member_id == person.id|stringformat:'s' %}selected{% endif %}>{{ person }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+    <div class="row g-3 mb-4" data-other="non_member">
+      <div class="col-md-3">
+        <label class="pg-label">First Name</label>
+        <input name="other_first_name" class="pg-input" value="{{ form.other_first_name|default:'' }}">
+      </div>
+      <div class="col-md-3">
+        <label class="pg-label">Last Name</label>
+        <input name="other_last_name" class="pg-input" value="{{ form.other_last_name|default:'' }}">
+      </div>
+      <div class="col-md-3">
+        <label class="pg-label">Date of Birth</label>
+        <input type="date" name="other_date_of_birth" class="pg-input" value="{{ form.other_date_of_birth|default:'' }}">
+      </div>
+      <div class="col-md-3">
+        <label class="pg-label">Phone (optional)</label>
+        <input name="other_phone" class="pg-input" value="{{ form.other_phone|default:'' }}">
+      </div>
+    </div>
+    <div class="row g-3 mb-4" data-other="none">
+      <div class="col-md-8">
+        <label class="pg-label">Reason only one parent is named</label>
+        <textarea name="single_parent_reason" class="pg-input" rows="2" placeholder="e.g. single mother, father deceased">{{ form.single_parent_reason|default:'' }}</textarea>
+      </div>
+    </div>
+
+    <h6 class="mb-2" style="font-weight:700;color:#2d3748;">Scripture for the certificate</h6>
+    <div class="row g-3">
       <div class="col-md-4">
         <label class="pg-label">Scripture Reference</label>
-        <input name="scripture_reference" class="pg-input" placeholder="e.g. Proverbs 22:6" required>
+        <input name="scripture_reference" class="pg-input" placeholder="e.g. Proverbs 22:6" value="{{ form.scripture_reference|default:'' }}" required>
       </div>
       <div class="col-md-8">
         <label class="pg-label">Scripture Verse</label>
-        <textarea name="scripture_text" class="pg-input" rows="3" style="resize:vertical;" required></textarea>
-      </div>
-
-      <div class="col-12">
-        {% if available_slots %}
-          <div class="pg-card-sm mb-3 pg-notice-info">
-            <div style="font-weight:600;color:#1e40af;margin-bottom:0.25rem;">Available Dates</div>
-            <div style="font-size:0.85rem;color:#4a5568;">Select a preferred date for the dedication, or leave blank to submit without a specific date.</div>
-          </div>
-          <label class="pg-label">Select Available Date</label>
-          <select name="available_slot" id="available_slot" class="pg-select">
-            <option value="">-- Choose a date (optional) --</option>
-            {% for slot in available_slots %}
-              <option value="{{ slot.id }}">{{ slot.date }} {% if slot.time %}at {{ slot.time|time:"H:i" }}{% endif %}</option>
-            {% endfor %}
-          </select>
-        {% else %}
-          <div class="pg-card-sm pg-notice-warning">
-            <div style="font-weight:600;color:#92400e;margin-bottom:0.25rem;">No Available Dates</div>
-            <div style="font-size:0.85rem;color:#92400e;">There are currently no available dates for dedication. You can still submit a request, and the admin will schedule you when dates become available.</div>
-          </div>
-        {% endif %}
+        <textarea name="scripture_text" class="pg-input" rows="3" style="resize:vertical;" required>{{ form.scripture_text|default:'' }}</textarea>
       </div>
     </div>
 
     <div class="d-flex gap-2 mt-4">
-      <button class="pg-btn-primary">Submit Request</button>
-      <a href="{% url 'member_dashboard' %}" class="pg-btn-outline">Cancel</a>
+      <button class="pg-btn-primary">{% if dedication %}Resubmit Request{% else %}Submit Request{% endif %}</button>
+      <a href="{% url 'member_dashboard' %}" class="pg-btn-outline">Back</a>
     </div>
   </form>
+  {% endif %}
 </div>
 
 </div>
+<script>
+(() => {
+  const role = document.getElementById('my_role');
+  const roleLabel = document.getElementById('other_role_label');
+  function show(attr, value) {
+    document.querySelectorAll(`[${attr}]`).forEach((el) => {
+      el.style.display = el.getAttribute(attr) === value ? '' : 'none';
+    });
+  }
+  function checked(name, fallback) {
+    const el = document.querySelector(`input[name="${name}"]:checked`) || document.querySelector(`input[type="hidden"][name="${name}"]`);
+    return el ? el.value : fallback;
+  }
+  function refresh() {
+    if (role && roleLabel) roleLabel.textContent = role.value === 'father' ? 'mother' : 'father';
+    show('data-child', checked('child_mode', 'new'));
+    show('data-other', checked('other_parent_mode', ''));
+  }
+  document.querySelectorAll('input[name="child_mode"], input[name="other_parent_mode"]').forEach((el) => el.addEventListener('change', refresh));
+  if (role) role.addEventListener('change', refresh);
+  refresh();
+})();
+</script>
 {% endblock %}

@@ -14,6 +14,12 @@
 </div>
 
 <div class="pg-card">
+{% if service_config and not service_config.is_open %}
+  <div class="pg-card-sm pg-notice-danger">
+    <div style="font-weight:700;color:#991b1b;margin-bottom:0.25rem;">Wedding Service Not Open</div>
+    <div style="font-size:0.88rem;color:#991b1b;">The church is not accepting wedding requests at this time.</div>
+  </div>
+{% else %}
 <form method="post" enctype="multipart/form-data">
 {% csrf_token %}
 
@@ -48,7 +54,7 @@
           <div style="font-weight:600;color:#1e40af;font-size:0.85rem;">Weddings have 3 available slots per day (12:00 PM, 2:00 PM, 4:00 PM). Select an available slot:</div>
         </div>
         <label class="pg-label">Select Wedding Date &amp; Time</label>
-        <select name="available_slot" id="available_slot" class="pg-select">
+        <select name="available_slot" id="available_slot" class="pg-select" required>
           <option value="">-- Choose a date &amp; time --</option>
           {% for slot in available_slots %}
             <option value="{{ slot.id }}">{{ slot.date }} at {{ slot.time|time:"H:i" }}</option>
@@ -117,6 +123,7 @@
   </div>
 </fieldset>
 </form>
+{% endif %}
 </div>
 
 <script>

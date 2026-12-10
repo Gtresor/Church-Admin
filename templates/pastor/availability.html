@@ -1,0 +1,42 @@
+{% extends 'base.html' %}
+{% block content %}
+{% include 'pastor/_styles.html' %}
+<div class="pg-page">
+<div class="pg-card mb-3 pg-notice-info">
+  <h4 class="mb-0" style="font-weight:700;">Availability</h4>
+  <div class="pg-gradient-accent"></div>
+  <p class="mb-0 mt-1" style="color:#718096;font-size:0.9rem;">Mark the dates you are away. Staff cannot book you for a service or counselling on those dates.</p>
+</div>
+
+{% if affected %}
+<div class="pg-card mb-3" style="border-left:4px solid #f59e0b;">
+  <div style="font-weight:700;color:#92400e;" class="mb-2">You already have these in that period</div>
+  {% include 'pastor/_items.html' with items=affected show_date=True %}
+</div>
+{% endif %}
+
+<div class="pg-card mb-3">
+  <div class="pg-section-title">Add away dates</div>
+  <form method="post" class="row g-2 align-items-end">
+    {% csrf_token %}
+    <div class="col-md-3"><label class="pg-label">From</label><input type="date" name="start_date" class="pg-input" required></div>
+    <div class="col-md-3"><label class="pg-label">To</label><input type="date" name="end_date" class="pg-input"></div>
+    <div class="col-md-4"><label class="pg-label">Reason (optional)</label><input name="reason" class="pg-input" maxlength="200" placeholder="e.g. annual leave"></div>
+    <div class="col-md-2"><button class="pg-btn-primary w-100">Add</button></div>
+  </form>
+</div>
+
+<div class="pg-card">
+  <div class="pg-section-title">Upcoming away dates</div>
+  {% for period in periods %}
+  <div class="d-flex justify-content-between align-items-center py-2" style="border-bottom:1px solid #eef2f7;">
+    <span>{{ period.start_date|date:"D d M Y" }}{% if period.end_date != period.start_date %} – {{ period.end_date|date:"D d M Y" }}{% endif %}{% if period.reason %} &middot; <span style="color:#718096;">{{ period.reason }}</span>{% endif %}</span>
+    <form method="post" action="{% url 'pastor_availability_delete' period.id %}">{% csrf_token %}<button class="pg-btn-outline pg-btn-sm">Remove</button></form>
+  </div>
+  {% empty %}
+  <p class="mb-0" style="color:#a0aec0;font-size:0.88rem;">None. You are available on all dates.</p>
+  {% endfor %}
+</div>
+</div>
+{% include 'pastor/_decline_modal.html' %}
+{% endblock %}

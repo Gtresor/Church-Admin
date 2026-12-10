@@ -1,0 +1,22 @@
+{# Change the officiant of a scheduled service. Expects: kind, item, officiants #}
+{% if item.status == 'Scheduled' %}
+<div class="pg-card mt-3 mb-3" style="{% if not item.officiant_obj %}border-left:4px solid #f59e0b;{% endif %}">
+  <div style="font-weight:700;color:#2d3748;margin-bottom:0.4rem;">Officiant</div>
+  {% if item.officiant_obj %}
+    <p style="font-size:0.88rem;color:#4a5568;" class="mb-2">Currently <strong>{{ item.officiant_obj }}</strong>.</p>
+  {% else %}
+    <p style="font-size:0.88rem;color:#92400e;" class="mb-2"><strong>Needs an officiant.</strong> The previous pastor declined or was removed; see History for the reason.</p>
+  {% endif %}
+  <form method="post" action="{% url 'admin_assign_officiant' kind item.id %}" class="d-flex flex-wrap gap-2 align-items-end">
+    {% csrf_token %}
+    <select name="officiant_id" class="pg-select" style="max-width:320px;" required>
+      <option value="">Choose officiant</option>
+      {% for officiant in officiants %}
+      <option value="{{ officiant.id }}" {% if item.officiant_obj_id == officiant.id %}selected{% endif %}>{{ officiant }}</option>
+      {% endfor %}
+    </select>
+    <button class="pg-btn-primary pg-btn-sm" type="submit">{% if item.officiant_obj %}Change officiant{% else %}Assign officiant{% endif %}</button>
+  </form>
+  <p class="mb-0 mt-2" style="font-size:0.78rem;color:#718096;">The pastor's away dates and other services at the same time are checked before saving.</p>
+</div>
+{% endif %}

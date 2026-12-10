@@ -10,7 +10,7 @@
       <p class="mb-0 mt-1" style="color:#718096;font-size:0.9rem;">Updates from the church on your requests and activities.</p>
     </div>
     {% if member_notif_unread_count %}
-    <form method="post" action="{% url 'member_mark_notifications_read' %}">
+    <form method="post" action="{% if is_pastor %}{% url 'pastor_mark_notifications_read' %}{% else %}{% url 'member_mark_notifications_read' %}{% endif %}">
       {% csrf_token %}
       <input type="hidden" name="next" value="{{ request.path }}">
       <button type="submit" class="pg-btn-outline pg-btn-sm">Mark all as read</button>

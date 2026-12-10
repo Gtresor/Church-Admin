@@ -12,12 +12,18 @@
   </tr>
   <tr>
     <td style="padding:8px 0;border-bottom:1px solid #f0f2f5;color:#718096;">Father</td>
-    <td style="padding:8px 0;border-bottom:1px solid #f0f2f5;">{{ dedication.father.first_name }} {{ dedication.father.last_name }}</td>
+    <td style="padding:8px 0;border-bottom:1px solid #f0f2f5;">{% if dedication.father %}{{ dedication.father.first_name }} {{ dedication.father.last_name }}{% else %}—{% endif %}</td>
   </tr>
   <tr>
     <td style="padding:8px 0;border-bottom:1px solid #f0f2f5;color:#718096;">Mother</td>
-    <td style="padding:8px 0;border-bottom:1px solid #f0f2f5;">{{ dedication.mother.first_name }} {{ dedication.mother.last_name }}</td>
+    <td style="padding:8px 0;border-bottom:1px solid #f0f2f5;">{% if dedication.mother %}{{ dedication.mother.first_name }} {{ dedication.mother.last_name }}{% else %}—{% endif %}</td>
   </tr>
+  {% if dedication.single_parent_reason %}
+  <tr>
+    <td style="padding:8px 0;border-bottom:1px solid #f0f2f5;color:#718096;">Single parent</td>
+    <td style="padding:8px 0;border-bottom:1px solid #f0f2f5;">{{ dedication.single_parent_reason }}</td>
+  </tr>
+  {% endif %}
   <tr>
     <td style="padding:8px 0;border-bottom:1px solid #f0f2f5;color:#718096;">Request date</td>
     <td style="padding:8px 0;border-bottom:1px solid #f0f2f5;">{{ dedication.request_date|date:"d M Y" }}</td>

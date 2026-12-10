@@ -25,11 +25,11 @@
               </tr>
               <tr>
                 <td style="color:#718096;font-size:0.82rem;font-weight:600;text-transform:uppercase;">Name(s)</td>
-                <td style="font-weight:600;">{{ names }}</td>
+                <td style="font-weight:600;">{% if record_removed %}<span style="color:#718096;font-weight:400;">The church record for this certificate has been removed from the register.</span>{% else %}{{ names }}{% endif %}</td>
               </tr>
               <tr>
                 <td style="color:#718096;font-size:0.82rem;font-weight:600;text-transform:uppercase;">Date</td>
-                <td>{{ service_date }}</td>
+                <td>{{ service_date|default:"-" }}</td>
               </tr>
               <tr>
                 <td style="color:#718096;font-size:0.82rem;font-weight:600;text-transform:uppercase;">Status</td>
@@ -37,6 +37,12 @@
                   <span class="pg-status-badge pg-status-{{ status|lower }}">{{ status }}</span>
                 </td>
               </tr>
+              {% if marriage_note and marriage_note not in certificate.revoked_reason %}
+              <tr>
+                <td style="color:#718096;font-size:0.82rem;font-weight:600;text-transform:uppercase;">Note</td>
+                <td style="color:#92400e;">{{ marriage_note }}</td>
+              </tr>
+              {% endif %}
               {% if certificate.revoked_reason %}
               <tr>
                 <td style="color:#718096;font-size:0.82rem;font-weight:600;text-transform:uppercase;">Reason</td>

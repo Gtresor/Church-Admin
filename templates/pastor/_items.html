@@ -1,0 +1,27 @@
+{# A list of commitments. Expects: items, show_date (bool) #}
+{% if items %}
+<ul class="list-unstyled mb-0">
+  {% for item in items %}
+  <li class="py-2 d-flex flex-wrap justify-content-between align-items-center gap-2" style="border-bottom:1px solid #eef2f7;">
+    <div>
+      <span class="cal-ev cal-ev-{{ item.kind }}" style="display:inline-block;margin:0 0.4rem 0 0;">{{ item.kind_label }}</span>
+      <strong style="color:#1a202c;">{{ item.title }}</strong>
+      <div style="font-size:0.82rem;color:#718096;">
+        {% if show_date %}{{ item.date|date:"D d M Y" }} &middot; {% endif %}{{ item.time_label }} &middot; {{ item.status }}
+      </div>
+    </div>
+    <div class="d-flex gap-2">
+      <a href="{% url 'pastor_day_sheet' item.date|date:'Y-m-d' %}" class="pg-btn-outline pg-btn-sm">Day sheet</a>
+      {% if item.kind == 'counselling' %}
+        <a href="{% url 'pastor_counselling_couple' item.record.wedding_id %}" class="pg-btn-outline pg-btn-sm">Open</a>
+      {% elif item.can_decline %}
+        <button type="button" class="pg-btn-danger pg-btn-sm" data-bs-toggle="modal" data-bs-target="#declineModal"
+                data-decline-url="{% url 'pastor_decline' item.kind item.record.pk %}" data-title="{{ item.title }}">Decline</button>
+      {% endif %}
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="mb-0" style="color:#a0aec0;font-size:0.88rem;">Nothing scheduled.</p>
+{% endif %}

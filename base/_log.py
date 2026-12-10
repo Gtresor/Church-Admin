@@ -19,3 +19,12 @@ def notify_member(person, category, message):
         return
     from base.models import MemberNotification
     MemberNotification.objects.create(user=user, category=category, message=message)
+
+
+def notify_officiant(officiant, message, category="system"):
+    """In-app notification for the pastor login linked to an officiant (if any)."""
+    user = getattr(officiant, "user", None) if officiant else None
+    if user is None or not user.is_active:
+        return
+    from base.models import MemberNotification
+    MemberNotification.objects.create(user=user, category=category, message=message)

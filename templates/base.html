@@ -578,7 +578,7 @@
         <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
       </button>
       {% endif %}
-      <a class="navbar-brand mb-0 d-inline-flex align-items-center gap-2" href="{% if user.is_authenticated and user.is_staff %}{% url 'admin_dashboard' %}{% elif user.is_authenticated %}{% url 'member_dashboard' %}{% else %}#{% endif %}">
+      <a class="navbar-brand mb-0 d-inline-flex align-items-center gap-2" href="{% if user.is_authenticated and user.is_superuser %}{% url 'system_dashboard' %}{% elif user.is_authenticated and user.is_staff %}{% url 'admin_dashboard' %}{% elif is_pastor %}{% url 'pastor_dashboard' %}{% elif user.is_authenticated %}{% url 'member_dashboard' %}{% else %}#{% endif %}">
         <img src="{% static 'images/certificate_designs/NL Logo.png' %}" alt="New Life logo" class="app-brand-logo">
         <span>Church Admin MS</span>
       </a>
@@ -690,7 +690,7 @@
                  style="background:#f8faff;">
               <span style="font-weight:700;font-size:0.88rem;color:#1a202c;">Notifications</span>
               {% if member_notif_unread_count %}
-              <form method="post" action="{% url 'member_mark_notifications_read' %}" class="m-0">
+              <form method="post" action="{% if is_pastor %}{% url 'pastor_mark_notifications_read' %}{% else %}{% url 'member_mark_notifications_read' %}{% endif %}" class="m-0">
                 {% csrf_token %}
                 <input type="hidden" name="next" value="{{ request.path }}">
                 <button type="submit" class="btn btn-link p-0"
@@ -730,7 +730,7 @@
               </div>
               {% endif %}
             </div>
-            <a href="{% url 'member_notifications' %}"
+            <a href="{% if is_pastor %}{% url 'pastor_notifications' %}{% else %}{% url 'member_notifications' %}{% endif %}"
                class="d-block text-center py-2 border-top"
                style="font-size:0.8rem;font-weight:600;color:#667eea;text-decoration:none;background:#f8faff;">
               View all notifications
@@ -743,6 +743,8 @@
             <span class="header-user-avatar">
               {% if user.is_staff and user.admin_profile.profile_photo %}
                 <img src="{{ user.admin_profile.profile_photo.url }}" alt="Profile">
+              {% elif not user.is_staff and is_pastor and user.officiant_profile.profile_photo %}
+                <img src="{{ user.officiant_profile.profile_photo.url }}" alt="Profile">
               {% elif not user.is_staff and user.member_account.profile_photo %}
                 <img src="{{ user.member_account.profile_photo.url }}" alt="Profile">
               {% else %}
@@ -755,11 +757,19 @@
             <li>
               <div class="px-3 py-2 text-center border-bottom">
                 <div class="fw-bold" style="color:#1e2a4a;">{{ user.get_full_name|default:user.username }}</div>
-                <span class="badge bg-{% if user.is_staff %}primary{% else %}success{% endif %} bg-opacity-10 text-{% if user.is_staff %}primary{% else %}success{% endif %} mt-1" style="font-weight:600;font-size:0.7rem;letter-spacing:0.03em;">{{ user.is_staff|yesno:"Admin,Member" }}</span>
+                {% if user.is_superuser %}
+                <span class="badge mt-1" style="background:#0f172a;color:#fff;font-weight:600;font-size:0.7rem;letter-spacing:0.03em;">System Admin</span>
+                {% elif user.is_staff %}
+                <span class="badge bg-primary bg-opacity-10 text-primary mt-1" style="font-weight:600;font-size:0.7rem;letter-spacing:0.03em;">Church Admin</span>
+                {% elif is_pastor %}
+                <span class="badge mt-1" style="background:#ede9fe;color:#5b21b6;font-weight:600;font-size:0.7rem;letter-spacing:0.03em;">Pastor</span>
+                {% else %}
+                <span class="badge bg-success bg-opacity-10 text-success mt-1" style="font-weight:600;font-size:0.7rem;letter-spacing:0.03em;">Member</span>
+                {% endif %}
               </div>
             </li>
             <li>
-              <a class="dropdown-item" href="{% if user.is_staff %}{% url 'admin_profile' %}{% else %}{% url 'member_profile' %}{% endif %}">
+              <a class="dropdown-item" href="{% if user.is_staff %}{% url 'admin_profile' %}{% elif is_pastor %}{% url 'pastor_account' %}{% else %}{% url 'member_profile' %}{% endif %}">
                 <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="me-2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
                 Profile
               </a>
@@ -860,5 +870,6 @@
   })();
 </script>
 
+{% include 'partials/required_marks.html' %}
 </body>
 </html>

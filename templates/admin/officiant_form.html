@@ -16,8 +16,29 @@
   <form method="post" enctype="multipart/form-data">
     {% csrf_token %}
     <div class="row g-3">
-      <div class="col-md-6"><label class="pg-label">Name</label><input name="name" class="pg-input" value="{{ officiant.name|default:'' }}" required></div>
-      <div class="col-md-6"><label class="pg-label">Title</label><input name="title" class="pg-input" value="{{ officiant.title|default:'' }}"></div>
+      {% with f=form_data %}
+      <div class="col-md-2">
+        <label class="pg-label">Title</label>
+        <input name="title" class="pg-input" list="officiantTitles" placeholder="Pastor" value="{% if f %}{{ f.title }}{% else %}{{ officiant.title|default:'' }}{% endif %}">
+        <datalist id="officiantTitles">{% for t in title_choices %}<option value="{{ t }}">{% endfor %}</datalist>
+      </div>
+      <div class="col-md-5"><label class="pg-label">First name</label><input name="first_name" class="pg-input" value="{% if f %}{{ f.first_name }}{% else %}{{ officiant.first_name|default:'' }}{% endif %}" required></div>
+      <div class="col-md-5"><label class="pg-label">Last name</label><input name="last_name" class="pg-input" value="{% if f %}{{ f.last_name }}{% else %}{{ officiant.last_name|default:'' }}{% endif %}" required></div>
+      <div class="col-md-4">
+        <label class="pg-label">Gender</label>
+        <select name="gender" class="pg-select">
+          <option value="">Not set</option>
+          {% for code, label in gender_choices %}
+          <option value="{{ code }}" {% if f %}{% if f.gender == code %}selected{% endif %}{% elif officiant.gender == code %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-4"><label class="pg-label">Phone</label><input name="phone" class="pg-input" value="{% if f %}{{ f.phone }}{% else %}{{ officiant.phone|default:'' }}{% endif %}"></div>
+      <div class="col-md-4">
+        <label class="pg-label">Printed on certificates as</label>
+        <div class="pg-input" style="background:#eef2f7;color:#4a5568;">{{ officiant|default:"Title First Last" }}</div>
+      </div>
+      {% endwith %}
       <div class="col-md-8">
         <label class="pg-label">Signature Image</label>
         <input id="signatureInput" type="file" name="signature_image" class="pg-input" accept="image/*" style="padding:0.45rem 0.85rem;">
@@ -56,6 +77,48 @@
     </div>
   </form>
 </div>
+
+{% if officiant %}
+<div class="pg-card mt-3">
+  <h6 style="font-weight:700;color:#1a202c;">Pastor portal login</h6>
+  <p style="font-size:0.85rem;color:#718096;">
+    With a login, this pastor sees their schedule, marks dates they are away, declines assignments,
+    runs pre-marital counselling and marks baptism preparation done. They do not get staff access.
+  </p>
+  {% if officiant.user %}
+    <p class="mb-2" style="font-size:0.9rem;">
+      Username <strong>{{ officiant.user.username }}</strong>
+      {% if officiant.user.email %}&middot; {{ officiant.user.email }}{% endif %}
+      &middot; {% if officiant.user.is_active %}<span style="color:#065f46;">Active</span>{% else %}<span style="color:#b91c1c;">Disabled</span>{% endif %}
+    </p>
+    <div class="d-flex flex-wrap gap-2 align-items-end">
+      <form method="post" action="{% url 'admin_officiant_login' officiant.id %}">
+        {% csrf_token %}
+        {% if officiant.user.is_active %}
+        <button class="pg-btn-outline pg-btn-sm" name="login_action" value="disable">Disable login</button>
+        {% else %}
+        <button class="pg-btn-outline pg-btn-sm" name="login_action" value="enable">Enable login</button>
+        {% endif %}
+      </form>
+      <form method="post" action="{% url 'admin_officiant_login' officiant.id %}" class="d-flex gap-2 align-items-end">
+        {% csrf_token %}
+        <input type="password" name="password" class="pg-input" placeholder="New temporary password" autocomplete="new-password" required style="max-width:240px;">
+        <button class="pg-btn-outline pg-btn-sm" name="login_action" value="reset_password">Reset password</button>
+      </form>
+    </div>
+  {% else %}
+    <form method="post" action="{% url 'admin_officiant_login' officiant.id %}">
+      {% csrf_token %}
+      <div class="row g-2">
+        <div class="col-md-4"><label class="pg-label">Username</label><input name="username" class="pg-input" required></div>
+        <div class="col-md-4"><label class="pg-label">Email (required, for notifications)</label><input type="email" name="email" class="pg-input" required></div>
+        <div class="col-md-4"><label class="pg-label">Temporary password</label><input type="password" name="password" class="pg-input" autocomplete="new-password" required></div>
+      </div>
+      <button class="pg-btn-primary pg-btn-sm mt-3" name="login_action" value="create">Create pastor login</button>
+    </form>
+  {% endif %}
+</div>
+{% endif %}
 
 </div>
 <script>

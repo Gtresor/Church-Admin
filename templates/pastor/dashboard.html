@@ -1,0 +1,48 @@
+{% extends 'base.html' %}
+{% block content %}
+{% include 'pastor/_styles.html' %}
+<div class="pg-page">
+
+<div class="pg-card mb-3 pg-notice-info">
+  <h4 class="mb-0" style="color:#1a202c;font-weight:700;">Welcome, {{ officiant }}</h4>
+  <div class="pg-gradient-accent"></div>
+  <p class="mb-0 mt-1" style="color:#718096;font-size:0.9rem;">Your services, counselling and availability.</p>
+</div>
+
+{% if alerts %}
+<div class="pg-card mb-3" style="border-left:4px solid #f59e0b;">
+  <div style="font-weight:700;color:#92400e;" class="mb-2">Needs your attention</div>
+  <ul class="mb-0" style="font-size:0.9rem;">
+    {% for alert in alerts %}<li><a href="{{ alert.url }}">{{ alert.text }}</a></li>{% endfor %}
+  </ul>
+</div>
+{% endif %}
+
+<div class="row g-3 mb-3">
+  <div class="col-md-3"><div class="pg-card h-100"><div class="pg-label">Next 30 days</div>
+    {% for label, count in month_counts.items %}<div style="font-size:0.9rem;">{{ label }}: <strong>{{ count }}</strong></div>{% empty %}<div style="color:#a0aec0;">Nothing booked</div>{% endfor %}
+  </div></div>
+  <div class="col-md-3"><div class="pg-card h-100"><div class="pg-label">Baptism preparation</div>
+    <div style="font-size:1.4rem;font-weight:700;">{{ pending_preparation }}</div>
+    <a href="{% url 'pastor_tasks' %}" style="font-size:0.85rem;">candidates waiting</a>
+  </div></div>
+  <div class="col-md-6"><div class="pg-card h-100"><div class="pg-label">Availability</div>
+    {% if next_away %}
+      <div style="font-size:0.9rem;">Away {{ next_away.start_date|date:"d M" }} – {{ next_away.end_date|date:"d M Y" }}{% if next_away.reason %} ({{ next_away.reason }}){% endif %}</div>
+    {% else %}<div style="font-size:0.9rem;color:#718096;">No away dates set.</div>{% endif %}
+    <a href="{% url 'pastor_availability' %}" style="font-size:0.85rem;">Manage availability</a>
+  </div></div>
+</div>
+
+<div class="pg-card mb-3">
+  <div class="pg-section-title">Today</div>
+  {% include 'pastor/_items.html' with items=today_items show_date=False %}
+</div>
+<div class="pg-card">
+  <div class="pg-section-title">Next 7 days</div>
+  {% include 'pastor/_items.html' with items=week_items show_date=True %}
+</div>
+
+</div>
+{% include 'pastor/_decline_modal.html' %}
+{% endblock %}

@@ -1,3 +1,5 @@
+import contextlib
+import contextvars
 import uuid
 
 from django.contrib.auth.models import User
@@ -87,17 +89,77 @@ class AdminProfile(UUIDTimestampModel):
 		return f"Admin Profile - {self.user.username}"
 
 
+def split_officiant_name(full_name, title=""):
+	"""'Pst. Regis Ntwari' -> ('Regis', 'Ntwari'): drops a title typed into the name, splits at the first space."""
+	words = (full_name or "").split()
+	known = {t.lower().rstrip(".") for t in OFFICIANT_TITLES} | {(title or "").lower().rstrip(".")}
+	while len(words) > 1 and words[0].lower().rstrip(".") in known:
+		words.pop(0)
+	if not words:
+		return "", ""
+	return words[0], " ".join(words[1:])
+
+
+OFFICIANT_TITLES = ["Pastor", "Pst.", "Rev.", "Reverend", "Bishop", "Apostle", "Evangelist", "Elder", "Deacon", "Dr."]
+
+
 class Officiant(UUIDTimestampModel):
+	GENDER_CHOICES = [("Male", "Male"), ("Female", "Female")]
+
+	# Full name as printed on certificates; kept in step with first_name + last_name on save.
 	name = models.CharField(max_length=150, unique=True)
 	title = models.CharField(max_length=80, blank=True)
+	first_name = models.CharField(max_length=75, blank=True)
+	last_name = models.CharField(max_length=75, blank=True)
+	gender = models.CharField(max_length=10, choices=GENDER_CHOICES, blank=True)
+	phone = models.CharField(max_length=20, blank=True)
+	address = models.TextField(blank=True)
+	profile_photo = models.ImageField(upload_to="officiant_profiles/", blank=True)
 	signature_image = models.ImageField(upload_to="officiant_signatures/", blank=True)
 	is_active = models.BooleanField(default=True)
+	# A pastor's own login: a normal (non-staff) account linked to this officiant.
+	user = models.OneToOneField(
+		User, on_delete=models.SET_NULL, null=True, blank=True, related_name="officiant_profile",
+	)
 
 	class Meta:
 		ordering = ["name"]
 
 	def __str__(self):
 		return f"{self.title} {self.name}".strip()
+
+	@property
+	def initials(self):
+		return f"{self.first_name[:1]}{self.last_name[:1]}".upper() or self.name[:1].upper()
+
+	def save(self, *args, **kwargs):
+		if self.first_name or self.last_name:
+			self.first_name, self.last_name = self.first_name.strip(), self.last_name.strip()
+			self.name = f"{self.first_name} {self.last_name}".strip()
+		elif self.name:
+			self.first_name, self.last_name = split_officiant_name(self.name, self.title)
+			self.name = f"{self.first_name} {self.last_name}".strip() or self.name
+		update_fields = kwargs.get("update_fields")
+		if update_fields is not None and {"first_name", "last_name", "name"} & set(update_fields):
+			kwargs["update_fields"] = set(update_fields) | {"first_name", "last_name", "name"}
+		super().save(*args, **kwargs)
+
+
+class OfficiantUnavailability(UUIDTimestampModel):
+	"""Dates a pastor cannot officiate or counsel (travel, leave, illness...)."""
+	officiant = models.ForeignKey(Officiant, on_delete=models.CASCADE, related_name="unavailability")
+	start_date = models.DateField()
+	end_date = models.DateField()
+	reason = models.CharField(max_length=200, blank=True)
+
+	class Meta:
+		ordering = ["start_date"]
+
+	def __str__(self):
+		return f"{self.officiant}: {self.start_date} to {self.end_date}"
+
+	def covers(self, day):
+		return self.start_date <= day <= self.end_date
 
 
 class SacramentStatus:
@@ -118,6 +180,40 @@ class SacramentStatus:
 		(CANCELLED, CANCELLED),
 		(MARRIED, MARRIED),
 	)
+	# Permanent register entries: these are never deleted (except by a system administrator override).
+	FINAL = (COMPLETED, MARRIED)
+
+
+class RegisterCounter(models.Model):
+	"""
+	The last register number ever issued per prefix (e.g. "MAR-2026-"). Numbers are never reused, even when
+	the record that held one is deleted, so the register sequence stays auditable.
+	"""
+	prefix = models.CharField(max_length=20, unique=True)
+	last_number = models.PositiveIntegerField(default=0)
+
+	def __str__(self):
+		return f"{self.prefix}{self.last_number:04d}"
+
+
+def _highest_live_number(model, prefix):
+	last = (
+		model.objects.filter(register_number__startswith=prefix)
+		.order_by("-register_number")
+		.values_list("register_number", flat=True)
+		.first()
+	)
+	return int(last.rsplit("-", 1)[1]) if last else 0
+
+
+def issue_register_number(prefix, model):
+	"""Next register number for `prefix`: one past the highest ever issued, deleted records included."""
+	from django.db import transaction
+	with transaction.atomic():
+		counter, _ = RegisterCounter.objects.select_for_update().get_or_create(prefix=prefix)
+		counter.last_number = max(counter.last_number, _highest_live_number(model, prefix)) + 1
+		counter.save(update_fields=["last_number"])
+	return f"{prefix}{counter.last_number:04d}"
 
 
 class ProtectedSacramentModel(UUIDTimestampModel):
@@ -182,13 +278,40 @@ class AvailableSlot(UUIDTimestampModel):
 		return f"{self.activity_type} - {self.date}"
 
 
+class ServiceRequestConfig(UUIDTimestampModel):
+	"""Controls whether members can submit requests for each sacrament."""
+	ACTIVITY_CHOICES = AvailableSlot.ACTIVITY_CHOICES
+
+	activity_type = models.CharField(max_length=20, choices=ACTIVITY_CHOICES, unique=True)
+	is_open = models.BooleanField(default=True)
+
+	class Meta:
+		ordering = ["activity_type"]
+
+	def __str__(self):
+		return f"{self.activity_type}: {'Open' if self.is_open else 'Closed'}"
+
+
 class Baptism(ProtectedSacramentModel):
+	MINIMUM_AGE = 12  # Baptism is for people 12 years old or older.
+
 	person = models.OneToOneField(Person, on_delete=models.PROTECT, related_name="baptism")
 	available_slot = models.ForeignKey(AvailableSlot, on_delete=models.SET_NULL, null=True, blank=True, related_name="baptisms")
 	request_date = models.DateField(default=timezone.localdate)
 	status = models.CharField(max_length=20, choices=SacramentStatus.CHOICES, default=SacramentStatus.PENDING)
 	baptism_date = models.DateField(null=True, blank=True)
 	officiant = models.CharField(max_length=120, blank=True)
+	officiant_obj = models.ForeignKey(
+		Officiant, on_delete=models.SET_NULL, null=True, blank=True, related_name="baptisms",
+	)
+	location = models.CharField(max_length=200, blank=True)
+	witnesses = models.TextField(blank=True, help_text="Witnesses / sponsors, one per line.")
+	preparation_completed = models.BooleanField(default=False)
+	# The pastor who prepares the candidate; only they see the candidate in the pastor portal.
+	preparation_pastor = models.ForeignKey(
+		Officiant, on_delete=models.SET_NULL, null=True, blank=True, related_name="preparation_baptisms",
+	)
+	register_number = models.CharField(max_length=30, unique=True, null=True, blank=True)
 	admin_comment = models.TextField(blank=True)
 	certificate_generated = models.BooleanField(default=False)
 
@@ -197,18 +320,81 @@ class Baptism(ProtectedSacramentModel):
 
 	def __str__(self):
 		return f"Baptism - {self.person}"
-	
+
+	@property
+	def officiant_display(self):
+		"""Current officiant name; follows the officiant record if it is renamed."""
+		return str(self.officiant_obj) if self.officiant_obj else self.officiant
+
+	def _next_register_number(self):
+		year = (self.baptism_date or timezone.localdate()).year
+		return issue_register_number(f"BAP-{year}-", Baptism)
+
 	def save(self, *args, **kwargs):
 		# Sync baptism_date from available_slot
 		if self.available_slot:
 			self.baptism_date = self.available_slot.date
+		# A completed baptism gets a permanent entry in the baptism register.
+		if self.status == SacramentStatus.COMPLETED and not self.register_number:
+			self.register_number = self._next_register_number()
+			if kwargs.get("update_fields") is not None:
+				kwargs["update_fields"] = list(kwargs["update_fields"]) + ["register_number"]
 		super().save(*args, **kwargs)
+
+	def delete(self, *args, **kwargs):
+		# Anything not yet completed can be deleted (e.g. entered by mistake); completed ones are register entries.
+		if self.status not in SacramentStatus.FINAL:
+			from django.db.models import Model as BaseModel
+			return BaseModel.delete(self, *args, **kwargs)
+		raise ValidationError("A completed baptism is a permanent register entry and cannot be deleted.")
+
+
+class BaptismStatusHistory(UUIDTimestampModel):
+	"""One row per action taken on a baptism, so notes and decisions are never overwritten."""
+	baptism = models.ForeignKey(Baptism, on_delete=models.CASCADE, related_name="history")
+	actor = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+	action = models.CharField(max_length=30)
+	from_status = models.CharField(max_length=20, blank=True)
+	to_status = models.CharField(max_length=20, blank=True)
+	comment = models.TextField(blank=True)
+
+	class Meta:
+		ordering = ["-created_at"]
+
+	def __str__(self):
+		return f"{self.baptism} - {self.action}"
+
+	@property
+	def action_label(self):
+		return self.action.replace("_", " ").capitalize()
+
+	@classmethod
+	def record(cls, baptism, actor, action, from_status, comment=""):
+		return cls.objects.create(
+			baptism=baptism,
+			actor=actor if getattr(actor, "is_authenticated", False) else None,
+			action=action,
+			from_status=from_status or "",
+			to_status=baptism.status,
+			comment=comment,
+		)
 
 
 class BabyDedication(ProtectedSacramentModel):
+	"""
+	A child dedicated to God before the congregation. The church sets the date.
+	Lifecycle: Pending -> Approved -> Scheduled -> Completed, or Rejected / Cancelled.
+	A dedication normally names both parents; a single parent is allowed when a reason is given.
+	"""
+	MAX_CHILD_AGE = 4  # Children are dedicated at 4 years old or younger.
+
 	child = models.ForeignKey(Person, on_delete=models.PROTECT, related_name="child_dedications")
-	father = models.ForeignKey(Person, on_delete=models.PROTECT, related_name="father_dedications")
-	mother = models.ForeignKey(Person, on_delete=models.PROTECT, related_name="mother_dedications")
+	father = models.ForeignKey(Person, on_delete=models.PROTECT, null=True, blank=True, related_name="father_dedications")
+	mother = models.ForeignKey(Person, on_delete=models.PROTECT, null=True, blank=True, related_name="mother_dedications")
+	requested_by = models.ForeignKey(
+		Person, on_delete=models.SET_NULL, null=True, blank=True, related_name="requested_dedications",
+	)
+	single_parent_reason = models.TextField(blank=True)
 	available_slot = models.ForeignKey(AvailableSlot, on_delete=models.SET_NULL, null=True, blank=True, related_name="dedications")
 	scripture_reference = models.CharField(max_length=120, blank=True)
 	scripture_text = models.TextField(blank=True)
@@ -216,6 +402,10 @@ class BabyDedication(ProtectedSacramentModel):
 	status = models.CharField(max_length=20, choices=SacramentStatus.CHOICES, default=SacramentStatus.PENDING)
 	dedication_date = models.DateField(null=True, blank=True)
 	officiant = models.CharField(max_length=120, blank=True)
+	officiant_obj = models.ForeignKey(
+		Officiant, on_delete=models.SET_NULL, null=True, blank=True, related_name="dedications",
+	)
+	register_number = models.CharField(max_length=20, unique=True, null=True, blank=True)
 	admin_comment = models.TextField(blank=True)
 	certificate_generated = models.BooleanField(default=False)
 
@@ -224,18 +414,75 @@ class BabyDedication(ProtectedSacramentModel):
 
 	def __str__(self):
 		return f"Dedication - {self.child}"
-	
+
+	@property
+	def officiant_display(self):
+		return str(self.officiant_obj) if self.officiant_obj else self.officiant
+
+	@property
+	def parents(self):
+		return [p for p in (self.father, self.mother) if p is not None]
+
+	@property
+	def is_single_parent(self):
+		return len(self.parents) == 1
+
+	def _next_register_number(self):
+		year = (self.dedication_date or timezone.localdate()).year
+		return issue_register_number(f"DED-{year}-", BabyDedication)
+
 	def save(self, *args, **kwargs):
-		# Sync dedication_date from available_slot
-		if self.available_slot:
-			self.dedication_date = self.available_slot.date
+		# The church sets the date when scheduling; it is not overwritten from the slot here.
+		if self.status == SacramentStatus.COMPLETED and not self.register_number:
+			self.register_number = self._next_register_number()
+			if kwargs.get("update_fields") is not None:
+				kwargs["update_fields"] = list(kwargs["update_fields"]) + ["register_number"]
 		super().save(*args, **kwargs)
+
+	def delete(self, *args, **kwargs):
+		# Anything not yet completed can be deleted (e.g. entered by mistake); completed ones are register entries.
+		if self.status not in SacramentStatus.FINAL:
+			from django.db.models import Model as BaseModel
+			return BaseModel.delete(self, *args, **kwargs)
+		raise ValidationError("A completed dedication is a permanent register entry and cannot be deleted.")
+
+
+class DedicationStatusHistory(UUIDTimestampModel):
+	"""One row per action taken on a dedication, so notes and decisions are never overwritten."""
+	dedication = models.ForeignKey(BabyDedication, on_delete=models.CASCADE, related_name="history")
+	actor = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+	action = models.CharField(max_length=30)
+	from_status = models.CharField(max_length=20, blank=True)
+	to_status = models.CharField(max_length=20, blank=True)
+	comment = models.TextField(blank=True)
+
+	class Meta:
+		ordering = ["-created_at"]
+
+	def __str__(self):
+		return f"{self.dedication} - {self.action}"
+
+	@property
+	def action_label(self):
+		return self.action.replace("_", " ").capitalize()
+
+	@classmethod
+	def record(cls, dedication, actor, action, from_status, comment=""):
+		return cls.objects.create(
+			dedication=dedication,
+			actor=actor if getattr(actor, "is_authenticated", False) else None,
+			action=action,
+			from_status=from_status or "",
+			to_status=dedication.status,
+			comment=comment,
+		)
 
 
 class Wedding(ProtectedSacramentModel):
 	"""
-	LEGACY MODEL — Kept for backward compatibility with existing data.
-	New code should use WeddingRequest + WeddingCeremony instead.
+	A church wedding. Created when a member's WeddingRequest is approved, or directly by an admin.
+	Lifecycle: Approved -> Scheduled -> Married, or Cancelled. A marriage can later be resolved
+	(divorced / annulled), which ends it without changing its history.
 	"""
 	RESOLUTION_DIVORCED = "Divorced"
 	RESOLUTION_ANNULLED = "Annulled"
@@ -243,14 +490,30 @@ class Wedding(ProtectedSacramentModel):
 		(RESOLUTION_DIVORCED, RESOLUTION_DIVORCED),
 		(RESOLUTION_ANNULLED, RESOLUTION_ANNULLED),
 	)
+	MINIMUM_AGE = 21  # Legal minimum age for marriage in Rwanda.
 
 	groom = models.ForeignKey(Person, on_delete=models.PROTECT, related_name="groom_weddings")
 	bride = models.ForeignKey(Person, on_delete=models.PROTECT, related_name="bride_weddings")
+	wedding_request = models.OneToOneField(
+		"WeddingRequest", on_delete=models.SET_NULL, null=True, blank=True, related_name="wedding",
+	)
 	groom_church_name = models.CharField(max_length=200, blank=True)
 	bride_church_name = models.CharField(max_length=200, blank=True)
 	available_slot = models.ForeignKey(AvailableSlot, on_delete=models.SET_NULL, null=True, blank=True, related_name="weddings")
 	wedding_date = models.DateField(null=True, blank=True)
+	wedding_time = models.TimeField(null=True, blank=True)
 	officiant = models.CharField(max_length=120, blank=True)
+	officiant_obj = models.ForeignKey(
+		Officiant, on_delete=models.SET_NULL, null=True, blank=True, related_name="weddings",
+	)
+	witnesses = models.TextField(blank=True, help_text="Witnesses, one per line.")
+	counselling_completed = models.BooleanField(default=False)
+	counselling_pastor = models.ForeignKey(
+		Officiant, on_delete=models.SET_NULL, null=True, blank=True, related_name="counselling_weddings",
+	)
+	civil_marriage_date = models.DateField(null=True, blank=True)
+	civil_marriage_number = models.CharField(max_length=60, blank=True)
+	register_number = models.CharField(max_length=30, unique=True, null=True, blank=True)
 	couple_photo = models.ImageField(upload_to="wedding_photos/", blank=True, verbose_name="Couple Photo")
 	groom_health_document = models.FileField(upload_to="wedding_health_documents/", blank=True)
 	bride_health_document = models.FileField(upload_to="wedding_health_documents/", blank=True)
@@ -259,30 +522,140 @@ class Wedding(ProtectedSacramentModel):
 	resolution_date = models.DateField(null=True, blank=True)
 	certificate_generated = models.BooleanField(default=False)
 	admin_comment = models.TextField(blank=True)
-	# Link to new model for migration
-	ceremony_link = models.OneToOneField(
-		"WeddingCeremony", on_delete=models.SET_NULL, null=True, blank=True,
-		related_name="legacy_wedding",
-	)
 
 	class Meta:
 		ordering = ["-wedding_date"]
 
 	def __str__(self):
 		return f"Wedding - {self.groom} & {self.bride}"
-	
+
+	@property
+	def officiant_display(self):
+		"""Current officiant name; follows the officiant record if it is renamed."""
+		return str(self.officiant_obj) if self.officiant_obj else self.officiant
+
+	@property
+	def is_active_marriage(self):
+		return self.status == SacramentStatus.MARRIED and not self.marriage_resolution
+
+	@property
+	def civil_marriage_recorded(self):
+		return bool(self.civil_marriage_date and self.civil_marriage_number)
+
+	def _next_register_number(self):
+		year = (self.wedding_date or timezone.localdate()).year
+		return issue_register_number(f"MAR-{year}-", Wedding)
+
 	def save(self, *args, **kwargs):
-		# Sync wedding_date from available_slot
-		if self.available_slot:
-			self.wedding_date = self.available_slot.date
+		# The date is set explicitly when scheduling; it is not overwritten from the slot here.
+		if self.status == SacramentStatus.MARRIED and not self.register_number:
+			self.register_number = self._next_register_number()
+			if kwargs.get("update_fields") is not None:
+				kwargs["update_fields"] = list(kwargs["update_fields"]) + ["register_number"]
 		super().save(*args, **kwargs)
+
+	def delete(self, *args, **kwargs):
+		# Anything not yet completed can be deleted (e.g. entered by mistake); completed ones are register entries.
+		if self.status not in SacramentStatus.FINAL:
+			from django.db.models import Model as BaseModel
+			return BaseModel.delete(self, *args, **kwargs)
+		raise ValidationError("A married wedding is a permanent register entry and cannot be deleted.")
+
+
+class WeddingStatusHistory(UUIDTimestampModel):
+	"""One row per action taken on a wedding, so notes and decisions are never overwritten."""
+	wedding = models.ForeignKey(Wedding, on_delete=models.CASCADE, related_name="history")
+	actor = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+	action = models.CharField(max_length=30)
+	from_status = models.CharField(max_length=20, blank=True)
+	to_status = models.CharField(max_length=20, blank=True)
+	comment = models.TextField(blank=True)
+
+	class Meta:
+		ordering = ["-created_at"]
+
+	def __str__(self):
+		return f"{self.wedding} - {self.action}"
+
+	@property
+	def action_label(self):
+		return self.action.replace("_", " ").capitalize()
+
+	@classmethod
+	def record(cls, wedding, actor, action, from_status, comment=""):
+		return cls.objects.create(
+			wedding=wedding,
+			actor=actor if getattr(actor, "is_authenticated", False) else None,
+			action=action,
+			from_status=from_status or "",
+			to_status=wedding.status,
+			comment=comment,
+		)
+
+
+class CounsellingSession(UUIDTimestampModel):
+	"""One pre-marital counselling session, booked and recorded by the counselling pastor."""
+	SCHEDULED = "Scheduled"
+	HELD = "Held"
+	MISSED = "Missed"
+	CANCELLED = "Cancelled"
+	STATUS_CHOICES = ((SCHEDULED, SCHEDULED), (HELD, HELD), (MISSED, MISSED), (CANCELLED, CANCELLED))
+
+	wedding = models.ForeignKey(Wedding, on_delete=models.CASCADE, related_name="counselling_sessions")
+	officiant = models.ForeignKey(
+		Officiant, on_delete=models.SET_NULL, null=True, blank=True, related_name="counselling_sessions",
+	)
+	date = models.DateField()
+	time = models.TimeField(null=True, blank=True)
+	location = models.CharField(max_length=200, blank=True)
+	topic = models.CharField(max_length=200, blank=True)
+	status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=SCHEDULED)
+	groom_attended = models.BooleanField(default=False)
+	bride_attended = models.BooleanField(default=False)
+	notes = models.TextField(blank=True)  # Private to the counselling pastor.
+
+	class Meta:
+		ordering = ["date", "time"]
+
+	def __str__(self):
+		return f"Counselling for {self.wedding.groom} & {self.wedding.bride} on {self.date}"
+
+	@property
+	def both_attended(self):
+		return self.status == self.HELD and self.groom_attended and self.bride_attended
+
+
+def active_marriage_for(person):
+	"""The person's current marriage recorded in this church, if any."""
+	if person is None or person._state.adding:
+		return None
+	return (
+		Wedding.objects.filter(
+			models.Q(groom=person) | models.Q(bride=person),
+			status=SacramentStatus.MARRIED,
+			marriage_resolution="",
+		)
+		.order_by("-wedding_date")
+		.first()
+	)
+
+
+def is_married(person):
+	"""True if the person has an active marriage here, or is recorded as married elsewhere."""
+	if person is None:
+		return False
+	return person.marital_status == "Married" or active_marriage_for(person) is not None
+
+
+def age_on(person, day):
+	dob = person.date_of_birth
+	return day.year - dob.year - ((day.month, day.day) < (dob.month, dob.day))
 
 
 class WeddingRequest(ProtectedSacramentModel):
 	"""
-	The application/request submitted by a member.
-	Supports dual-consent: the submitter creates the request,
-	then the partner confirms via an invite code.
+	The application/request submitted by a member. Legacy partner-consent
+	fields remain for compatibility with existing request records.
 	"""
 	submitter = models.ForeignKey(Person, on_delete=models.PROTECT, related_name="submitted_wedding_requests")
 	partner = models.ForeignKey(
@@ -333,82 +706,13 @@ class WeddingRequest(ProtectedSacramentModel):
 			raise ValidationError("Submitter and partner must be different people.")
 
 	def delete(self, *args, **kwargs):
-		if self.status == SacramentStatus.PENDING:
-			from django.db.models import Model as _BaseModel
-			_BaseModel.delete(self, *args, **kwargs)
-		else:
-			raise ValidationError("Historical sacramental records cannot be deleted.")
+		# A request is never a register entry; an approved one is protected while its wedding exists (see deletion service).
+		from django.db.models import Model as _BaseModel
+		return _BaseModel.delete(self, *args, **kwargs)
 
 	def save(self, *args, **kwargs):
 		self.full_clean()
 		super().save(*args, **kwargs)
-
-
-class WeddingCeremony(ProtectedSacramentModel):
-	"""The actual ceremony record — created when a request is approved and scheduled."""
-	RESOLUTION_DIVORCED = "Divorced"
-	RESOLUTION_ANNULLED = "Annulled"
-	RESOLUTION_CHOICES = (
-		(RESOLUTION_DIVORCED, RESOLUTION_DIVORCED),
-		(RESOLUTION_ANNULLED, RESOLUTION_ANNULLED),
-	)
-
-	wedding_request = models.OneToOneField(
-		WeddingRequest, on_delete=models.PROTECT, related_name="ceremony",
-		null=True, blank=True,
-	)
-	groom = models.ForeignKey(Person, on_delete=models.PROTECT, related_name="groom_ceremonies")
-	bride = models.ForeignKey(Person, on_delete=models.PROTECT, related_name="bride_ceremonies")
-	groom_church_name = models.CharField(max_length=200, blank=True)
-	bride_church_name = models.CharField(max_length=200, blank=True)
-	available_slot = models.ForeignKey(
-		AvailableSlot, on_delete=models.SET_NULL, null=True, blank=True, related_name="ceremonies",
-	)
-	wedding_date = models.DateField()
-	officiant = models.CharField(max_length=120, blank=True)
-	officiant_obj = models.ForeignKey(
-		Officiant, on_delete=models.SET_NULL, null=True, blank=True,
-	)
-	witnesses = models.JSONField(default=list, blank=True)
-	marriage_resolution = models.CharField(max_length=20, choices=RESOLUTION_CHOICES, blank=True)
-	resolution_date = models.DateField(null=True, blank=True)
-	certificate_generated = models.BooleanField(default=False)
-
-	class Meta:
-		ordering = ["-wedding_date"]
-
-	def __str__(self):
-		return f"Wedding Ceremony - {self.groom} & {self.bride}"
-
-	def save(self, *args, **kwargs):
-		if self.available_slot:
-			self.wedding_date = self.available_slot.date
-		super().save(*args, **kwargs)
-
-	def person_has_active_marriage(self, person):
-		"""Check if a person has an active (unresolved) marriage."""
-		return WeddingCeremony.objects.filter(
-			models.Q(groom=person) | models.Q(bride=person),
-			marriage_resolution="",
-		).exclude(id=self.id if self.pk else None).exists()
-
-
-class WeddingCertificateExtra(ProtectedSacramentModel):
-	"""Extra fields specific to wedding certificates."""
-	ceremony = models.OneToOneField(
-		WeddingCeremony, on_delete=models.PROTECT, related_name="certificate_extra",
-	)
-	couple_photo_used = models.ImageField(upload_to="wedding_cert_photos/", blank=True)
-	witness_names_display = models.TextField(blank=True)
-	gospel_reading = models.CharField(max_length=200, blank=True)
-	officiant_title = models.CharField(max_length=120, blank=True)
-
-	class Meta:
-		verbose_name = "Wedding Certificate Extra"
-		verbose_name_plural = "Wedding Certificate Extras"
-
-	def __str__(self):
-		return f"Cert extras - {self.ceremony}"
 
 
 class Certificate(ProtectedSacramentModel):
@@ -441,15 +745,31 @@ class Certificate(ProtectedSacramentModel):
 		return self.certificate_number
 
 
+_override_delete = contextvars.ContextVar("override_delete", default=False)
+
+
+@contextlib.contextmanager
+def administrator_override_delete():
+	"""Lets the delete review's system-administrator override remove a protected record. Nothing else uses it."""
+	token = _override_delete.set(True)
+	try:
+		yield
+	finally:
+		_override_delete.reset(token)
+
+
 @receiver(pre_delete, sender=Baptism)
 @receiver(pre_delete, sender=BabyDedication)
 @receiver(pre_delete, sender=Wedding)
 @receiver(pre_delete, sender=WeddingRequest)
-@receiver(pre_delete, sender=WeddingCeremony)
-@receiver(pre_delete, sender=WeddingCertificateExtra)
 @receiver(pre_delete, sender=Certificate)
 def prevent_sacrament_delete(sender, instance, **kwargs):
-	if sender is WeddingRequest and instance.status == SacramentStatus.PENDING:
+	if _override_delete.get():
+		return
+	if sender is WeddingRequest:
+		return
+	# Records not yet completed are not register entries yet, so a mistake can be removed.
+	if sender in (Baptism, BabyDedication, Wedding) and instance.status not in SacramentStatus.FINAL:
 		return
 	raise ValidationError("Historical sacramental records cannot be deleted.")
 
@@ -511,3 +831,37 @@ class MemberNotification(UUIDTimestampModel):
 
 	def __str__(self):
 		return self.message
+
+
+class DeletedRecord(UUIDTimestampModel):
+	"""Permanent log of every record removed through the delete review page."""
+	record_type = models.CharField(max_length=40)
+	record_id = models.CharField(max_length=64)
+	record_label = models.CharField(max_length=300)
+	reason = models.TextField()
+	snapshot = models.JSONField(default=dict, blank=True)
+	deleted_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+
+	class Meta:
+		ordering = ["-created_at"]
+
+	def __str__(self):
+		return f"{self.record_type}: {self.record_label}"
+
+
+class LoginEvent(UUIDTimestampModel):
+	"""Every sign-in attempt, kept for the system dashboard (not shown in the staff notification bell)."""
+
+	user = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="login_events")
+	username = models.CharField(max_length=150, blank=True)
+	succeeded = models.BooleanField(default=True)
+	ip_address = models.GenericIPAddressField(null=True, blank=True)
+
+	KEEP_DAYS = 180
+
+	class Meta:
+		ordering = ["-created_at"]
+		indexes = [models.Index(fields=["created_at"]), models.Index(fields=["succeeded", "created_at"])]
+
+	def __str__(self):
+		return f"{self.username} {'signed in' if self.succeeded else 'failed'} at {self.created_at:%Y-%m-%d %H:%M}"

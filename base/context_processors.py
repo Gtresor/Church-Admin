@@ -1,3 +1,4 @@
+from base.decorators import pastor_officiant
 from base.models import ActivityLog
 
 
@@ -15,7 +16,8 @@ def notifications(request):
             "notif_recent": recent,
         }
 
-    # Member notifications
+    # Member and pastor notifications (both are keyed by the login)
+    is_pastor = pastor_officiant(request.user) is not None
     try:
         qs = request.user.member_notifications
         unread_count = qs.filter(is_read=False).count()
@@ -25,6 +27,7 @@ def notifications(request):
         return {
             "member_notif_unread_count": unread_count,
             "member_notif_recent": recent,
+            "is_pastor": is_pastor,
         }
     except Exception:
-        return {}
+        return {"is_pastor": is_pastor}

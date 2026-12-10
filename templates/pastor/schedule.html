@@ -1,0 +1,58 @@
+{% extends 'base.html' %}
+{% block content %}
+{% include 'pastor/_styles.html' %}
+<div class="pg-page">
+
+<div class="pg-card mb-3 pg-notice-info">
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <div>
+      <h4 class="mb-0" style="color:#1a202c;font-weight:700;">My Schedule &middot; {{ month_name }} {{ year }}</h4>
+      <div class="pg-gradient-accent"></div>
+    </div>
+    <div class="d-flex gap-2">
+      <a href="?year={{ prev.year }}&month={{ prev.month }}" class="pg-btn-outline pg-btn-sm">&#8592; Prev</a>
+      <a href="?" class="pg-btn-outline pg-btn-sm">This month</a>
+      <a href="?year={{ next.year }}&month={{ next.month }}" class="pg-btn-outline pg-btn-sm">Next &#8594;</a>
+    </div>
+  </div>
+</div>
+
+<div class="pg-card mb-3">
+  <div class="table-responsive">
+    <table class="cal-grid" style="table-layout:fixed;width:100%;border-collapse:collapse;">
+      <thead><tr><th>Mon</th><th>Tue</th><th>Wed</th><th>Thu</th><th>Fri</th><th>Sat</th><th>Sun</th></tr></thead>
+      <tbody>
+        {% for week in month_rows %}
+        <tr>
+          {% for day_num in week %}
+          <td class="{% if day_num in away_days %}cal-away{% endif %}">
+            {% if day_num > 0 %}
+              <strong style="font-size:0.82rem;color:#2d3748;">{{ day_num }}</strong>
+              {% for event in events %}{% if event.day == day_num %}
+                <a href="{% url 'pastor_day_sheet' event.date|date:'Y-m-d' %}" class="cal-ev cal-ev-{{ event.type }}" style="text-decoration:none;">{{ event.label }}</a>
+              {% endif %}{% endfor %}
+            {% endif %}
+          </td>
+          {% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="d-flex flex-wrap gap-3 mt-3" style="font-size:0.8rem;">
+    <span class="cal-ev cal-ev-baptism" style="display:inline-block;">Baptism</span>
+    <span class="cal-ev cal-ev-dedication" style="display:inline-block;">Dedication</span>
+    <span class="cal-ev cal-ev-wedding" style="display:inline-block;">Wedding</span>
+    <span class="cal-ev cal-ev-counselling" style="display:inline-block;">Counselling</span>
+    <span class="cal-away" style="display:inline-block;padding:2px 8px;border-radius:4px;">Away</span>
+  </div>
+</div>
+
+<div class="pg-card">
+  <div class="pg-section-title">Coming up (next 90 days)</div>
+  {% include 'pastor/_items.html' with items=upcoming show_date=True %}
+</div>
+
+</div>
+{% include 'pastor/_decline_modal.html' %}
+{% endblock %}

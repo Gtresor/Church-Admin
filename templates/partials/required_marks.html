@@ -1,0 +1,82 @@
+{# Puts a red * on the label of every required field, and keeps it right when a form switches fields between required and optional. #}
+<style>
+  .req-star { color: #ef4444; font-weight: 700; margin-left: 2px; }
+</style>
+<script>
+(function () {
+  var SKIP_TYPES = { hidden: 1, checkbox: 1, radio: 1, submit: 1, button: 1, reset: 1, image: 1 };
+
+  function labelFor(field) {
+    if (field.id) {
+      var byFor = document.querySelector('label[for="' + (window.CSS && CSS.escape ? CSS.escape(field.id) : field.id) + '"]');
+      if (byFor) return byFor;
+    }
+    var wrapping = field.closest('label');
+    if (wrapping) return wrapping;
+    // The usual layout: <label>Name</label> just before the field, possibly with the field inside a small wrapper.
+    var node = field;
+    for (var depth = 0; depth < 3 && node; depth++) {
+      var sibling = node.previousElementSibling;
+      while (sibling) {
+        if (sibling.tagName === 'LABEL') return sibling;
+        var inner = sibling.querySelectorAll ? sibling.querySelectorAll('label') : [];
+        if (inner.length) return inner[inner.length - 1];
+        sibling = sibling.previousElementSibling;
+      }
+      node = node.parentElement;
+      if (node && node.querySelectorAll('input, select, textarea').length > 1) break;  // left the field's own box
+    }
+    return null;
+  }
+
+  function hasHandMadeStar(label) {
+    return Array.prototype.some.call(label.querySelectorAll('span:not(.req-star)'), function (s) {
+      return s.textContent.trim() === '*';
+    });
+  }
+
+  function sync() {
+    var wanted = new Set();
+    document.querySelectorAll('input, select, textarea').forEach(function (field) {
+      if (!field.required || SKIP_TYPES[(field.type || '').toLowerCase()]) return;
+      var label = labelFor(field);
+      if (!label || label.classList.contains('form-check-label')) return;
+      wanted.add(label);
+    });
+    document.querySelectorAll('label .req-star').forEach(function (star) {
+      if (!wanted.has(star.parentElement)) star.remove();
+    });
+    wanted.forEach(function (label) {
+      if (label.querySelector('.req-star') || hasHandMadeStar(label)) return;
+      var star = document.createElement('span');
+      star.className = 'req-star';
+      star.setAttribute('aria-hidden', 'true');
+      star.textContent = '*';
+      label.appendChild(star);
+    });
+  }
+
+  var queued = false;
+  function queueSync() {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(function () { queued = false; sync(); });
+  }
+
+  document.addEventListener('DOMContentLoaded', function () {
+    sync();
+    new MutationObserver(function (changes) {
+      for (var i = 0; i < changes.length; i++) {
+        var c = changes[i];
+        if (c.type === 'attributes' || (c.type === 'childList' && (c.addedNodes.length || c.removedNodes.length))) {
+          // Ignore our own stars being added or removed.
+          var ours = c.type === 'childList' && Array.prototype.every.call(
+            Array.prototype.concat.apply([], [Array.from(c.addedNodes), Array.from(c.removedNodes)]),
+            function (n) { return n.nodeType === 1 && n.classList.contains('req-star'); });
+          if (!ours) { queueSync(); return; }
+        }
+      }
+    }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['required'] });
+  });
+})();
+</script>

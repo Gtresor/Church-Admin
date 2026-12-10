@@ -1,0 +1,145 @@
+{# Type-ahead person picker. Markup per field:
+   <div class="person-search" data-url="..." data-target="<hidden input id>" data-gender="Male|Female"
+        data-purpose="wedding" data-exclude-from="<other hidden input id>">
+     <input type="search" class="... ps-input" placeholder="...">
+     <div class="ps-results"></div>
+   </div>
+   <input type="hidden" id="<hidden input id>" name="..." data-is-member="">
+   The hidden input gets the chosen person's id and fires "change". #}
+<style>
+  .person-search { position: relative; }
+  .person-search .ps-results {
+    position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 30;
+    background: #fff; border: 1px solid #e2e8f0; border-radius: 0.65rem;
+    box-shadow: 0 10px 30px rgba(15, 23, 42, 0.12); max-height: 300px; overflow-y: auto; display: none;
+  }
+  .person-search .ps-results.open { display: block; }
+  .person-search .ps-option { padding: 0.55rem 0.8rem; cursor: pointer; border-bottom: 1px solid #f1f5f9; }
+  .person-search .ps-option:last-child { border-bottom: 0; }
+  .person-search .ps-option.active, .person-search .ps-option:hover { background: #eef2ff; }
+  .person-search .ps-name { font-weight: 600; color: #1a202c; font-size: 0.9rem; }
+  .person-search .ps-detail { font-size: 0.78rem; color: #718096; }
+  .person-search .ps-warning { font-size: 0.76rem; color: #b45309; font-weight: 600; }
+  .person-search .ps-empty { padding: 0.65rem 0.8rem; font-size: 0.85rem; color: #a0aec0; }
+  .person-search .ps-chosen {
+    display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;
+    background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 0.65rem; padding: 0.55rem 0.8rem;
+  }
+  .person-search .ps-chosen button { border: 0; background: none; color: #4a5568; font-size: 0.8rem; font-weight: 600; }
+  .person-search .ps-chosen button:hover { color: #667eea; }
+</style>
+<script>
+(function () {
+  function escapeHtml(text) {
+    var div = document.createElement('div');
+    div.textContent = text == null ? '' : String(text);
+    return div.innerHTML;
+  }
+
+  function setup(box) {
+    var input = box.querySelector('.ps-input');
+    var list = box.querySelector('.ps-results');
+    var hidden = document.getElementById(box.dataset.target);
+    if (!input || !list || !hidden) return;
+    var chosen = document.createElement('div');
+    chosen.className = 'ps-chosen d-none';
+    box.insertBefore(chosen, list);
+    var results = [], active = -1, timer = null, lastQuery = '';
+
+    function close() { list.classList.remove('open'); input.setAttribute('aria-expanded', 'false'); active = -1; }
+
+    function render(message) {
+      list.innerHTML = '';
+      if (message) {
+        list.innerHTML = '<div class="ps-empty">' + escapeHtml(message) + '</div>';
+      }
+      results.forEach(function (person, index) {
+        var option = document.createElement('div');
+        option.className = 'ps-option' + (index === active ? ' active' : '');
+        option.setAttribute('role', 'option');
+        option.innerHTML = '<div class="ps-name">' + escapeHtml(person.name) + '</div>' +
+          '<div class="ps-detail">' + escapeHtml(person.detail) + '</div>' +
+          (person.warning ? '<div class="ps-warning">&#9888; ' + escapeHtml(person.warning) + '</div>' : '');
+        option.addEventListener('mousedown', function (event) { event.preventDefault(); choose(person); });
+        list.appendChild(option);
+      });
+      list.classList.add('open');
+      input.setAttribute('aria-expanded', 'true');
+    }
+
+    function choose(person) {
+      hidden.value = person.id;
+      hidden.dataset.isMember = person.is_member ? '1' : '0';
+      chosen.innerHTML = '<div><div class="ps-name">' + escapeHtml(person.name) + '</div><div class="ps-detail">' +
+        escapeHtml(person.detail) + '</div>' +
+        (person.warning ? '<div class="ps-warning">&#9888; ' + escapeHtml(person.warning) + '</div>' : '') +
+        '</div><button type="button">Change</button>';
+      chosen.querySelector('button').addEventListener('click', clear);
+      chosen.classList.remove('d-none');
+      input.classList.add('d-none');
+      close();
+      hidden.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    function clear() {
+      hidden.value = '';
+      hidden.dataset.isMember = '';
+      chosen.classList.add('d-none');
+      input.classList.remove('d-none');
+      input.value = '';
+      input.focus();
+      hidden.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    function search() {
+      var query = input.value.trim();
+      if (query.length < 2) { results = []; close(); return; }
+      if (query === lastQuery && list.classList.contains('open')) return;
+      lastQuery = query;
+      var params = new URLSearchParams({ q: query });
+      if (box.dataset.gender) params.set('gender', box.dataset.gender);
+      if (box.dataset.purpose) params.set('purpose', box.dataset.purpose);
+      var other = box.dataset.excludeFrom && document.getElementById(box.dataset.excludeFrom);
+      if (other && other.value) params.set('exclude', other.value);
+      fetch(box.dataset.url + '?' + params.toString(), { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+        .then(function (response) { return response.json(); })
+        .then(function (data) {
+          if (input.value.trim() !== query) return;  // a newer search is on its way
+          results = data.results || [];
+          active = results.length ? 0 : -1;
+          render(results.length ? '' : 'No one found. Check the spelling, or add them manually below.');
+        })
+        .catch(function () { results = []; render('Search failed. Try again.'); });
+    }
+
+    input.addEventListener('input', function () {
+      clearTimeout(timer);
+      timer = setTimeout(search, 200);
+    });
+    input.addEventListener('keydown', function (event) {
+      if (!list.classList.contains('open') || !results.length) return;
+      if (event.key === 'ArrowDown') { active = (active + 1) % results.length; render(); event.preventDefault(); }
+      else if (event.key === 'ArrowUp') { active = (active - 1 + results.length) % results.length; render(); event.preventDefault(); }
+      else if (event.key === 'Enter') { if (active >= 0) { choose(results[active]); } event.preventDefault(); }
+      else if (event.key === 'Escape') { close(); }
+    });
+    input.addEventListener('blur', function () { setTimeout(close, 150); });
+
+    // A form shown again after an error keeps the person chosen before.
+    if (hidden.value && box.dataset.initialName) {
+      choose({ id: hidden.value, name: box.dataset.initialName, detail: box.dataset.initialDetail || '',
+               is_member: hidden.dataset.isMember === '1', warning: '' });
+    }
+
+    // Let page scripts turn the picker off (e.g. "add manually") and back on.
+    box.personSearch = {
+      disable: function () { if (hidden.value) clear(); input.disabled = true; hidden.disabled = true; },
+      enable: function () { input.disabled = false; hidden.disabled = false; },
+    };
+  }
+
+  document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('.person-search').forEach(setup);
+  });
+})();
+</script>

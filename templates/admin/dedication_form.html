@@ -1,0 +1,151 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="pg-page">
+
+<div class="pg-card mb-3 pg-notice-info">
+  <div class="d-flex justify-content-between align-items-center">
+    <h4 class="mb-0" style="color:#1a202c;font-weight:700;">Register a Baby Dedication</h4>
+    <a href="{% url 'admin_dedication_list' %}" class="pg-btn-outline pg-btn-sm">Back</a>
+  </div>
+  <div class="pg-gradient-accent"></div>
+</div>
+
+<div class="pg-card">
+  <p style="font-size:0.88rem;color:#4a5568;">
+    For a family that came to the office. The record starts as Pending; approve and schedule it from its review page.
+    Children are dedicated at {{ max_child_age }} years old or younger.
+  </p>
+  <form method="post">{% csrf_token %}
+
+    <h6 class="mb-2" style="font-weight:700;color:#2d3748;">The child</h6>
+    <div class="d-flex gap-3 mb-2">
+      <label><input type="radio" name="child_mode" value="existing" {% if form.child_mode == 'existing' %}checked{% endif %}> Already in Kids</label>
+      <label><input type="radio" name="child_mode" value="new" {% if form.child_mode != 'existing' %}checked{% endif %}> New child</label>
+    </div>
+    <div class="row g-3 mb-4" data-child="existing">
+      <div class="col-md-6">
+        <label class="pg-label" for="childSearchInput">Child</label>
+        <div class="person-search" id="child_search" data-url="{% url 'admin_person_search' %}" data-target="child_person_id"
+             data-purpose="dedication"
+             {% if chosen_child %}data-initial-name="{{ chosen_child.first_name }} {{ chosen_child.last_name }}" data-initial-detail="born {{ chosen_child.date_of_birth|date:'d M Y' }}"{% endif %}>
+          <input type="search" id="childSearchInput" class="pg-input ps-input" placeholder="Type the child's name…" autocomplete="off"
+                 role="combobox" aria-expanded="false">
+          <div class="ps-results" role="listbox"></div>
+        </div>
+        <input type="hidden" id="child_person_id" name="child_id" value="{% if chosen_child %}{{ chosen_child.id }}{% endif %}">
+      </div>
+    </div>
+    <div class="row g-3 mb-4" data-child="new">
+      <div class="col-md-3"><label class="pg-label">First Name</label><input name="child_first_name" class="pg-input" value="{{ form.child_first_name|default:'' }}"></div>
+      <div class="col-md-3"><label class="pg-label">Last Name</label><input name="child_last_name" class="pg-input" value="{{ form.child_last_name|default:'' }}"></div>
+      <div class="col-md-3">
+        <label class="pg-label">Gender</label>
+        <select name="child_gender" class="pg-select">
+          <option value="">Select</option>
+          <option value="Male" {% if form.child_gender == 'Male' %}selected{% endif %}>Male</option>
+          <option value="Female" {% if form.child_gender == 'Female' %}selected{% endif %}>Female</option>
+        </select>
+      </div>
+      <div class="col-md-3"><label class="pg-label">Date of Birth</label><input type="date" name="child_date_of_birth" class="pg-input" value="{{ form.child_date_of_birth|default:'' }}"></div>
+    </div>
+
+    <h6 class="mb-2" style="font-weight:700;color:#2d3748;">Parents</h6>
+    <p style="font-size:0.82rem;color:#718096;" class="mb-2">Leave a parent empty if they are not named, and give the reason below.</p>
+    <div class="row g-3 mb-4">
+      <div class="col-md-6">
+        <label class="pg-label" for="fatherSearchInput">Father</label>
+        <div class="person-search" id="father_search" data-url="{% url 'admin_person_search' %}" data-target="father_person_id"
+             data-gender="Male" data-purpose="parent" data-exclude-from="mother_person_id"
+             {% if chosen_father %}data-initial-name="{{ chosen_father.first_name }} {{ chosen_father.last_name }}" data-initial-detail="{% if chosen_father.is_member %}Member{% else %}Non-member{% endif %}{% if chosen_father.phone %} · {{ chosen_father.phone }}{% endif %}"{% endif %}>
+          <input type="search" id="fatherSearchInput" class="pg-input ps-input" placeholder="Type the father's name, phone or email…" autocomplete="off"
+                 role="combobox" aria-expanded="false">
+          <div class="ps-results" role="listbox"></div>
+        </div>
+        <input type="hidden" id="father_person_id" name="father_id" value="{% if chosen_father %}{{ chosen_father.id }}{% endif %}">
+        <label class="d-flex align-items-center gap-2 mt-2" style="font-size:0.85rem;color:#4a5568;">
+          <input type="checkbox" name="father_mode" value="new" class="parent-new-toggle" data-role="father" {% if form.father_mode == 'new' %}checked{% endif %}>
+          Father is not in the system, add them
+        </label>
+        <div class="row g-2 mt-1 d-none" id="father_new_fields">
+          <div class="col-md-6"><label class="pg-label">First Name</label><input name="father_first_name" class="pg-input" value="{{ form.father_first_name|default:'' }}"></div>
+          <div class="col-md-6"><label class="pg-label">Last Name</label><input name="father_last_name" class="pg-input" value="{{ form.father_last_name|default:'' }}"></div>
+          <div class="col-md-6"><label class="pg-label">Date of Birth</label><input type="date" name="father_date_of_birth" class="pg-input" value="{{ form.father_date_of_birth|default:'' }}"></div>
+          <div class="col-md-6"><label class="pg-label">Phone (optional)</label><input name="father_phone" class="pg-input" value="{{ form.father_phone|default:'' }}"></div>
+          <div class="col-12"><label class="pg-label">Email (optional)</label><input type="email" name="father_email" class="pg-input" value="{{ form.father_email|default:'' }}"></div>
+          <div class="col-12" style="font-size:0.8rem;color:#718096;">Saved as a non-member male profile in People when the dedication is registered.</div>
+        </div>
+      </div>
+      <div class="col-md-6">
+        <label class="pg-label" for="motherSearchInput">Mother</label>
+        <div class="person-search" id="mother_search" data-url="{% url 'admin_person_search' %}" data-target="mother_person_id"
+             data-gender="Female" data-purpose="parent" data-exclude-from="father_person_id"
+             {% if chosen_mother %}data-initial-name="{{ chosen_mother.first_name }} {{ chosen_mother.last_name }}" data-initial-detail="{% if chosen_mother.is_member %}Member{% else %}Non-member{% endif %}{% if chosen_mother.phone %} · {{ chosen_mother.phone }}{% endif %}"{% endif %}>
+          <input type="search" id="motherSearchInput" class="pg-input ps-input" placeholder="Type the mother's name, phone or email…" autocomplete="off"
+                 role="combobox" aria-expanded="false">
+          <div class="ps-results" role="listbox"></div>
+        </div>
+        <input type="hidden" id="mother_person_id" name="mother_id" value="{% if chosen_mother %}{{ chosen_mother.id }}{% endif %}">
+        <label class="d-flex align-items-center gap-2 mt-2" style="font-size:0.85rem;color:#4a5568;">
+          <input type="checkbox" name="mother_mode" value="new" class="parent-new-toggle" data-role="mother" {% if form.mother_mode == 'new' %}checked{% endif %}>
+          Mother is not in the system, add them
+        </label>
+        <div class="row g-2 mt-1 d-none" id="mother_new_fields">
+          <div class="col-md-6"><label class="pg-label">First Name</label><input name="mother_first_name" class="pg-input" value="{{ form.mother_first_name|default:'' }}"></div>
+          <div class="col-md-6"><label class="pg-label">Last Name</label><input name="mother_last_name" class="pg-input" value="{{ form.mother_last_name|default:'' }}"></div>
+          <div class="col-md-6"><label class="pg-label">Date of Birth</label><input type="date" name="mother_date_of_birth" class="pg-input" value="{{ form.mother_date_of_birth|default:'' }}"></div>
+          <div class="col-md-6"><label class="pg-label">Phone (optional)</label><input name="mother_phone" class="pg-input" value="{{ form.mother_phone|default:'' }}"></div>
+          <div class="col-12"><label class="pg-label">Email (optional)</label><input type="email" name="mother_email" class="pg-input" value="{{ form.mother_email|default:'' }}"></div>
+          <div class="col-12" style="font-size:0.8rem;color:#718096;">Saved as a non-member female profile in People when the dedication is registered.</div>
+        </div>
+      </div>
+      <div class="col-12">
+        <label class="pg-label">Reason only one parent is named (required for a single parent)</label>
+        <textarea name="single_parent_reason" class="pg-input" rows="2">{{ form.single_parent_reason|default:'' }}</textarea>
+      </div>
+    </div>
+
+    <h6 class="mb-2" style="font-weight:700;color:#2d3748;">Scripture for the certificate</h6>
+    <div class="row g-3">
+      <div class="col-md-4"><label class="pg-label">Scripture Reference</label><input name="scripture_reference" class="pg-input" value="{{ form.scripture_reference|default:'' }}" required></div>
+      <div class="col-md-8"><label class="pg-label">Scripture Verse</label><textarea name="scripture_text" class="pg-input" rows="3" required>{{ form.scripture_text|default:'' }}</textarea></div>
+      <div class="col-12"><label class="pg-label">Note (optional)</label><textarea name="admin_comment" class="pg-input" rows="2">{{ form.admin_comment|default:'' }}</textarea></div>
+    </div>
+
+    <div class="d-flex gap-2 mt-4">
+      <button class="pg-btn-primary">Register Dedication</button>
+      <a href="{% url 'admin_dedication_list' %}" class="pg-btn-outline">Cancel</a>
+    </div>
+  </form>
+</div>
+
+</div>
+<script>
+(() => {
+  function refresh() {
+    const mode = (document.querySelector('input[name="child_mode"]:checked') || {}).value || 'new';
+    document.querySelectorAll('[data-child]').forEach((el) => { el.style.display = el.dataset.child === mode ? '' : 'none'; });
+  }
+  document.querySelectorAll('input[name="child_mode"]').forEach((el) => el.addEventListener('change', refresh));
+  refresh();
+})();
+</script>
+{% include 'partials/person_search.html' %}
+<script>
+// "Not in the system": swap the parent's search for the new-person fields. Runs after the search boxes are set up.
+document.addEventListener('DOMContentLoaded', () => {
+  document.querySelectorAll('.parent-new-toggle').forEach((toggle) => {
+    const role = toggle.dataset.role;
+    const box = document.getElementById(role + '_search');
+    const fields = document.getElementById(role + '_new_fields');
+    function apply() {
+      fields.classList.toggle('d-none', !toggle.checked);
+      fields.querySelectorAll('input').forEach((el) => { el.disabled = !toggle.checked; });
+      box.classList.toggle('d-none', toggle.checked);
+      if (box.personSearch) { toggle.checked ? box.personSearch.disable() : box.personSearch.enable(); }
+    }
+    toggle.addEventListener('change', apply);
+    apply();
+  });
+});
+</script>
+{% endblock %}

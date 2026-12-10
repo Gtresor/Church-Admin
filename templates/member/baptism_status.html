@@ -120,6 +120,18 @@
   </div>
 </div>
 
+{% if baptism.status == 'Pending' or baptism.status == 'Rejected' %}
+<div class="pg-card mb-4">
+  <div class="pg-section-title mb-2">Delete this request</div>
+  <p style="font-size:0.85rem;color:#718096;">You can delete a pending or rejected request. This cannot be undone.</p>
+  <form method="post" action="{% url 'member_baptism_delete' %}"
+        onsubmit="return confirm('Permanently delete this baptism request?');">
+    {% csrf_token %}
+    <button type="submit" class="pg-btn-danger pg-btn-sm">Delete Request</button>
+  </form>
+</div>
+{% endif %}
+
 {% if latest_certificate %}
 <div class="pg-card">
   <div class="d-flex align-items-center justify-content-between flex-wrap gap-3">

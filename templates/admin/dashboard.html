@@ -6,7 +6,7 @@
 <div class="pg-card mb-4 pg-notice-info">
   <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
     <div>
-      <h3 class="mb-0" style="color:#1a202c;font-weight:700;">Admin Command Center</h3>
+      <h3 class="mb-0" style="color:#1a202c;font-weight:700;">Admin Dashboard</h3>
       <div class="pg-gradient-accent"></div>
       <p class="mb-0 mt-1" style="color:#718096;font-size:0.88rem;">Sacramental operations, upcoming services, and certificate activity at a glance.</p>
     </div>
@@ -199,6 +199,25 @@
     <span><span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:#a855f7;margin-right:4px;vertical-align:middle;"></span>Weddings</span>
   </div>
 </div>
+
+{% if needs_officiant %}
+<!-- ── Services waiting for an officiant ─────────────────────────────────── -->
+<div class="pg-card mb-4" style="border-left:4px solid #f59e0b;">
+  <div class="pg-section-title">
+    Needs an officiant
+    <span class="pg-status-badge pg-status-pending ms-auto" style="font-size:0.72rem;padding:0.2rem 0.6rem;">{{ needs_officiant|length }}</span>
+  </div>
+  <p style="font-size:0.85rem;color:#718096;">These services are scheduled but have no officiant, usually because the pastor declined. Open each one and choose a new officiant.</p>
+  <ul class="list-unstyled mb-0">
+    {% for item in needs_officiant %}
+    <li class="d-flex justify-content-between align-items-center py-2" style="border-bottom:1px solid #eef2f7;">
+      <span><strong>{{ item.title }}</strong> &middot; {{ item.date|date:"D d M Y"|default:"no date" }}</span>
+      <a href="{{ item.url }}" class="pg-btn-outline pg-btn-sm">Choose officiant</a>
+    </li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
 
 <!-- ── Action Required + Upcoming Services ───────────────────────────────── -->
 <div class="row g-3 mb-4">

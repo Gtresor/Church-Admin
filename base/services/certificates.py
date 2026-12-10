@@ -1,5 +1,6 @@
 from io import BytesIO
 import os
+import textwrap
 import qrcode
 from django.conf import settings
 from django.contrib.contenttypes.models import ContentType
@@ -13,6 +14,12 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 
 from base.models import BabyDedication, Baptism, Certificate, Officiant, Wedding
+
+
+def _ordinal(n: int) -> str:
+    if 11 <= n % 100 <= 13:
+        return f"{n}th"
+    return f"{n}" + {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
 
 
 def _register_poppins():
@@ -52,6 +59,7 @@ CERTIFICATE_DESIGN_OPTIONS = {
         ("baptism_white_gold", "White & Gold Formal"),
     ],
     Certificate.DEDICATION: [
+        ("dedication_og", "New Life OG Classic"),
         ("dedication_new_life", "New Life Classic (Custom)"),
         ("dedication_cream_gold", "Cream Gold Elegant"),
         ("dedication_green_leaf", "Green Leaf Blessing"),
@@ -111,7 +119,7 @@ def _render_pdf_bytes(certificate: Certificate, draw_fn) -> bytes:
 
 
 def _certificate_page_size(certificate: Certificate):
-    if certificate.service_type == Certificate.DEDICATION and certificate.design_template == "dedication_new_life":
+    if certificate.service_type == Certificate.DEDICATION and certificate.design_template in ("dedication_og", "dedication_new_life"):
         return landscape(A5)
     if certificate.service_type == Certificate.WEDDING and certificate.design_template == "wedding_og":
         return landscape(A5)
@@ -259,6 +267,138 @@ def _design_asset_path(filename: str) -> str:
     return os.path.join(settings.BASE_DIR, "static", "images", "certificate_designs", filename)
 
 
+def _draw_dedication_og(c, certificate: Certificate):
+    """New Life OG Classic — A5 landscape with Baby Dedication OG.png background."""
+    dedication = certificate.linked_object
+    width, height = c._pagesize  # landscape A5: ~595 × 419 pts
+
+    bg_path = _design_asset_path("Baby Dedication OG.png")
+    if os.path.exists(bg_path):
+        c.drawImage(bg_path, 0, 0, width=width, height=height, preserveAspectRatio=False, mask="auto")
+    else:
+        c.setFillColor("#f4efd0")
+        c.rect(0, 0, width, height, fill=1, stroke=0)
+
+    text_color = "#2C3530"
+    cx = width / 2
+
+    # ── BODY TEXT ──────────────────────────────────────────────────────────
+    c.setFillColor(text_color)
+
+    c.setFont("Poppins", 14)
+    c.drawCentredString(cx, 252, "This is to certify that")
+
+    c.setFont("Poppins-Bold", 18)
+    c.drawCentredString(cx, 227, str(dedication.child).upper())
+
+    dob = dedication.child.date_of_birth
+    ded = dedication.dedication_date
+    born_str = (
+        f"Born on {_ordinal(dob.day)} {dob.strftime('%B %Y')} was dedicated to God"
+        if dob else "Was dedicated to God"
+    )
+    ded_line2 = (
+        f"on the {_ordinal(ded.day)} day of {ded.strftime('%B')} in the year of {ded.year}"
+        if ded else "Date not set"
+    )
+
+    c.setFont("Poppins", 12)
+    c.drawCentredString(cx, 203, born_str)
+    c.drawCentredString(cx, 187, ded_line2)
+    c.drawCentredString(cx, 171, "at New Life-Kigali")
+
+    # ── VERSE BLOCK (bottom-left) ───────────────────────────────────────────
+    # Hard-clip to verse column so text can never bleed into signature area.
+    sig_x = 405
+    sig_right = 430
+    verse_x = 35
+    verse_max_x = sig_x - 15   # 15 pt safety gap before signature column
+    verse_col_width = verse_max_x - verse_x  # ~215 pts
+
+    c.saveState()
+    clip = c.beginPath()
+    clip.rect(verse_x, 30, verse_col_width, 100)
+    c.clipPath(clip, stroke=0)
+
+    c.setFont("Poppins-Bold", 10)
+    c.drawString(verse_x, 118, dedication.scripture_reference or "")
+    c.setFont("Poppins", 8.5)
+    verse_lines = textwrap.wrap(dedication.scripture_text or "", width=40)
+    max_lines = 6
+    if len(verse_lines) > max_lines:
+        verse_lines = verse_lines[:max_lines]
+        verse_lines[-1] = verse_lines[-1].rstrip(" ,.;:") + "…"
+    verse_y = 104
+    for line in verse_lines:
+        c.drawString(verse_x, verse_y, line)
+        verse_y -= 11.5
+
+    c.restoreState()
+
+    # ── SIGNATURES BLOCK (bottom-center-right) ──────────────────────────────
+
+    # "Signed," label
+    c.setFont("Poppins", 9)
+    c.setFillColor(text_color)
+    c.drawString(sig_x, 120, "Signed,")
+
+    # Signature line
+    c.setStrokeColor(text_color)
+    c.setLineWidth(0.8)
+    c.line(sig_x + 125, 117, sig_right+20, 117)
+
+    # Family details: a single-parent dedication names only that parent.
+    c.setFont("Poppins-Bold", 10)
+    c.setFillColor(text_color)
+    parent_y = 102
+    for label, parent in (("Father", dedication.father), ("Mother", dedication.mother)):
+        if parent is not None:
+            c.drawString(sig_x, parent_y, f"{label}:  {parent}")
+            parent_y -= 15
+    c.drawString(sig_x, 65, f"Minister:")
+
+    # Minister line: the officiant's name written on the line, their signature just above it
+    line_left, line_right = sig_x + 45, sig_right + 100
+    c.setLineWidth(0.8)
+    c.line(line_left, 62, line_right, 62)
+    signature_path = _officiant_signature_path(dedication)
+    if signature_path:
+        try:
+            c.drawImage(
+                ImageReader(_ink_only(signature_path)), line_left, 68,
+                width=line_right - line_left, height=17, preserveAspectRatio=True, mask="auto",
+            )
+        except Exception:
+            pass
+    if dedication.officiant_display:
+        name_size = 9
+        while name_size > 6 and c.stringWidth(dedication.officiant_display, "Poppins", name_size) > line_right - line_left - 4:
+            name_size -= 0.5
+        c.setFont("Poppins", name_size)
+        c.drawString(line_left + 3, 64.5, dedication.officiant_display)
+
+    # Church stamp beside the minister's line, as a real stamp would be
+    stamp_path = _design_asset_path("Church Stamp.png")
+    if os.path.exists(stamp_path):
+        c.drawImage(stamp_path, 335, 48, width=64, height=64, preserveAspectRatio=True, mask="auto")
+
+    # Register number and issue date
+    footer_parts = []
+    if dedication.register_number:
+        footer_parts.append(f"Register No. {dedication.register_number}")
+    if certificate.issued_date:
+        footer_parts.append(f"Issued {certificate.issued_date.day} {certificate.issued_date.strftime('%B %Y')}")
+    if footer_parts:
+        c.setFillColor("#6B6F6A")
+        c.setFont("Poppins", 7)
+        c.drawCentredString(cx, 38, "  ·  ".join(footer_parts))
+
+    # ── CERTIFICATE NUMBER ──────────────────────────────────────────────────
+    c.setFont("Poppins", 6.5)
+    c.setFillColor("#F3ECEC")
+    c.drawRightString(width - 10, 8, f"No: {certificate.certificate_number}")
+
+
 def _draw_new_life_dedication(c, dedication: BabyDedication, certificate: Certificate):
     # ===== EDIT ZONE 1: PAGE SIZE =====
     # Change A5 -> A4 (or other) if you want a different certificate canvas.
@@ -337,12 +477,12 @@ def _draw_new_life_dedication(c, dedication: BabyDedication, certificate: Certif
     # ===== EDIT ZONE 9: FAMILY + OFFICIANT BLOCK (BOTTOM-RIGHT) =====
     c.setFont("Helvetica-Bold", 9)
     right_x = width * 0.70
-    c.drawString(right_x, 3.55 * cm, f"Father: {dedication.father}")
-    c.drawString(right_x, 3.10 * cm, f"Mother: {dedication.mother}")
-    c.drawString(right_x, 2.10 * cm, f"Officiant: {dedication.officiant or 'N/A'}")
+    c.drawString(right_x, 3.55 * cm, f"Father: {dedication.father or '-'}")
+    c.drawString(right_x, 3.10 * cm, f"Mother: {dedication.mother or '-'}")
+    c.drawString(right_x, 2.10 * cm, f"Officiant: {dedication.officiant_display or 'N/A'}")
 
     # ===== EDIT ZONE 10: OFFICIANT SIGNATURE IMAGE =====
-    signature_path, _ = _resolve_officiant_signature(dedication.officiant)
+    signature_path = _officiant_signature_path(dedication)
     if signature_path:
         try:
             c.drawImage(signature_path, width * 0.56, 0.40 * cm, width=3.8 * cm, height=1.5 * cm, preserveAspectRatio=True, mask="auto")
@@ -372,30 +512,97 @@ def _draw_baptism_og(c, certificate: Certificate):
     cx = width / 2
 
     c.setFillColor(text_color)
-    c.setFont("Poppins", 11)
-    c.drawCentredString(cx, 422, "This is to certify that")
-    c.drawCentredString(cx, 410, "Turemeza ko")
+    c.setFont("Poppins", 14)
+    c.drawCentredString(cx, 390, "This is to certify that")
+    c.drawCentredString(cx, 375, "Turemeza ko")
 
-    c.setFont("Poppins-SemiBold", 13)
-    c.drawCentredString(cx, 387, str(baptism.person))
+    c.setFont("Poppins-SemiBold", 16)
+    c.drawCentredString(cx, 340, str(baptism.person))
 
-    c.setFont("Poppins", 11)
-    c.drawCentredString(cx, 363, "Was baptized by immersion on")
-    c.drawCentredString(cx, 351, "Yabatijwe mu mazi magari kuwa")
+    c.setFont("Poppins", 14)
+    c.drawCentredString(cx, 305, "Was baptized by immersion on")
+    c.drawCentredString(cx, 290, "Yabatijwe mu mazi magari kuwa")
 
-    c.setFont("Poppins-SemiBold", 13)
+    c.setFont("Poppins-SemiBold", 14)
     if baptism.baptism_date:
         date_str = f"{baptism.baptism_date.day} {baptism.baptism_date.strftime('%B %Y')}"
     else:
         date_str = "—"
-    c.drawCentredString(cx, 320, date_str)
+    c.drawCentredString(cx, 275, date_str)
 
-    c.setFont("Poppins", 11)
-    c.drawCentredString(cx, 295, "At")
-    c.drawCentredString(cx, 283, "Yabatirijwe")
+    c.setFont("Poppins", 14)
+    c.drawCentredString(cx, 250, "At")
+    c.drawCentredString(cx, 235, "Yabatirijwe")
 
-    c.setFont("Poppins-Bold", 12)
-    c.drawCentredString(cx, 258, "NEW LIFE BIBLE CHURCH-KIGALI")
+    c.setFont("Poppins-Bold", 14)
+    c.drawCentredString(cx, 220, "NEW LIFE BIBLE CHURCH-KIGALI")
+
+    # --- Signature block: sits on the artwork's dotted lines (y ≈ 140) ---
+    minister_cx, witness_cx, name_y = 122, 304, 145
+
+    signature_path = _officiant_signature_path(baptism)
+    if signature_path:
+        try:
+            c.drawImage(_ink_only(signature_path), 62, 152, width=120, height=46,
+                        preserveAspectRatio=True, anchor="s", mask="auto")
+        except Exception:
+            pass
+
+    officiant_name = baptism.officiant_display
+    if officiant_name:
+        c.setFillColor(text_color)
+        c.setFont("Poppins", 9)
+        c.drawCentredString(minister_cx, name_y, officiant_name)
+
+    witness = next((line.strip() for line in (baptism.witnesses or "").splitlines() if line.strip()), "")
+    if witness:
+        c.setFillColor(text_color)
+        c.setFont("Poppins", 10)
+        c.drawCentredString(witness_cx, name_y, witness)
+
+    # Church stamp overlaps the end of the minister's signature, as a real stamp would.
+    stamp_path = _design_asset_path("Church Stamp.png")
+    if os.path.exists(stamp_path):
+        c.drawImage(stamp_path, 172, 124, width=70, height=70, preserveAspectRatio=True, mask="auto")
+
+    # --- Footer: register number and issue date, below the scripture ---
+    footer_parts = []
+    if baptism.register_number:
+        footer_parts.append(f"Register No. {baptism.register_number}")
+    if certificate.issued_date:
+        footer_parts.append(f"Issued {certificate.issued_date.day} {certificate.issued_date.strftime('%B %Y')}")
+    if footer_parts:
+        c.setFillColor("#6B6F6A")
+        c.setFont("Poppins", 7)
+        c.drawCentredString(cx, 37, "  ·  ".join(footer_parts))
+
+
+def _ink_only(image_path):
+    """Signature scans often have a white or checkerboard background baked in.
+    Keep only the darker ink strokes so the signature sits cleanly on the artwork."""
+    from PIL import Image
+
+    with Image.open(image_path) as source:
+        img = source.convert("RGBA")
+    pixels = [
+        (r, g, b, 0 if (r * 299 + g * 587 + b * 114) // 1000 > 170 else a)
+        for (r, g, b, a) in img.getdata()
+    ]
+    img.putdata(pixels)
+    return ImageReader(img)
+
+
+def _officiant_signature_path(record):
+    """Signature of the record's linked officiant, falling back to a match on the officiant's name."""
+    officiant = record.officiant_obj
+    if officiant and officiant.signature_image:
+        try:
+            if os.path.exists(officiant.signature_image.path):
+                return officiant.signature_image.path
+        except (ValueError, NotImplementedError):
+            pass
+    path, _ = _resolve_officiant_signature(record.officiant_display)
+    return path
 
 
 def _draw_baptism(c, certificate: Certificate):
@@ -410,7 +617,7 @@ def _draw_baptism(c, certificate: Certificate):
             subtitle="This is to certify with joy that",
             names=str(baptism.person),
             service_date=baptism.baptism_date.strftime("%d %b %Y") if baptism.baptism_date else "N/A",
-            officiant=baptism.officiant,
+            officiant=baptism.officiant_display,
             cert_number=certificate.certificate_number,
             palette=("#FFFDF8", "#B58A3A", "#5B4521"),
         )
@@ -426,7 +633,7 @@ def _draw_baptism(c, certificate: Certificate):
         subtitle="This certifies that",
         names=str(baptism.person),
         service_date=baptism.baptism_date.strftime("%d %b %Y") if baptism.baptism_date else "N/A",
-        officiant=baptism.officiant,
+        officiant=baptism.officiant_display,
         cert_number=certificate.certificate_number,
         palette=("#EAF4FF", "#2F6FAB", "#123D6B"),
     )
@@ -440,6 +647,9 @@ def _draw_dedication(c, certificate: Certificate):
     dedication = certificate.linked_object
     scripture_reference = dedication.scripture_reference or "Scripture"
     scripture_text = dedication.scripture_text or ""
+    if certificate.design_template == "dedication_og":
+        _draw_dedication_og(c, certificate)
+        return
     if certificate.design_template == "dedication_new_life":
         _draw_new_life_dedication(c, dedication, certificate)
         return
@@ -451,7 +661,7 @@ def _draw_dedication(c, certificate: Certificate):
             subtitle="In gratitude to God, we dedicate",
             names=str(dedication.child),
             service_date=dedication.dedication_date.strftime("%d %b %Y") if dedication.dedication_date else "N/A",
-            officiant=dedication.officiant,
+            officiant=dedication.officiant_display,
             cert_number=certificate.certificate_number,
             palette=("#F4FFF4", "#2E7D32", "#1E4620"),
         )
@@ -471,7 +681,7 @@ def _draw_dedication(c, certificate: Certificate):
         subtitle="Presented with grace and thanksgiving for",
         names=str(dedication.child),
         service_date=dedication.dedication_date.strftime("%d %b %Y") if dedication.dedication_date else "N/A",
-        officiant=dedication.officiant,
+        officiant=dedication.officiant_display,
         cert_number=certificate.certificate_number,
         palette=("#FFF9EE", "#B28A3E", "#6F4E1E"),
     )
@@ -573,13 +783,30 @@ def _draw_wedding_og(c, certificate: Certificate):
     c.setFont("Times-Roman", 8)
     c.drawCentredString(250 + line_width / 2, sig_y + 6, "GROOM")
 
-    # MINISTER line
+    # MINISTER: signature and name sit on a line below the groom's
+    minister_line_y = 64
+    signature_path = _officiant_signature_path(wedding)
+    if signature_path:
+        try:
+            c.drawImage(_ink_only(signature_path), 222, minister_line_y + 2, width=91, height=30,
+                        preserveAspectRatio=True, anchor="s", mask="auto")
+        except Exception:
+            pass
     c.setStrokeColor(dark_color)
-    c.line(220, sig_y - 10, 250 + line_width, sig_y - 10)
+    c.setLineWidth(1)
+    c.line(220, minister_line_y, 250 + line_width, minister_line_y)
     c.setFillColor(gray_color)
     c.setFont("Times-Roman", 8)
-    c.drawCentredString(250 + line_width / 2, sig_y - 19, "MINISTER")
+    c.drawCentredString(250 + line_width / 2, minister_line_y - 9, "MINISTER")
+    if wedding.officiant_display:
+        c.setFillColor(dark_color)
+        c.setFont("Times-Roman", 8)
+        c.drawCentredString(250 + line_width / 2, minister_line_y - 19, wedding.officiant_display)
 
+    # Church stamp between the columns, overlapping the end of the minister's signature
+    stamp_path = _design_asset_path("Church Stamp.png")
+    if os.path.exists(stamp_path):
+        c.drawImage(stamp_path, 314, 54, width=58, height=58, preserveAspectRatio=True, mask="auto")
 
     # Right column: BRIDE + WITNESSES
     # BRIDE line
@@ -590,15 +817,30 @@ def _draw_wedding_og(c, certificate: Certificate):
     c.setFont("Times-Roman", 8)
     c.drawCentredString(375 + line_width / 2, sig_y + 6, "BRIDE")
 
-    # WITNESSES line
+    # WITNESSES: up to three names, each written on its own line
+    witness_lines_y = (sig_y - 10, sig_y - 25, sig_y - 40)
+    witnesses = [line.strip() for line in (wedding.witnesses or "").splitlines() if line.strip()][:3]
     c.setStrokeColor(dark_color)
-    c.line(375, sig_y - 10, 400 + line_width, sig_y - 10)
-    c.line(375, sig_y - 25, 400 + line_width, sig_y - 25)
-    c.line(375, sig_y - 40, 400 + line_width, sig_y - 40)
+    for index, line_y in enumerate(witness_lines_y):
+        c.line(375, line_y, 400 + line_width, line_y)
+        if index < len(witnesses):
+            c.setFillColor(dark_color)
+            c.setFont("Times-Italic", 8.5)
+            c.drawCentredString((375 + 400 + line_width) / 2, line_y + 2.5, witnesses[index])
     c.setFillColor(gray_color)
     c.setFont("Times-Roman", 8)
     c.drawCentredString(375 + line_width / 2, sig_y - 50, "WITNESSES")
-    c.setFont("Times-Italic", 8)
+
+    # Register number and issue date, above the verse
+    footer_parts = []
+    if wedding.register_number:
+        footer_parts.append(f"Register No. {wedding.register_number}")
+    if certificate.issued_date:
+        footer_parts.append(f"Issued {certificate.issued_date.day} {certificate.issued_date.strftime('%B %Y')}")
+    if footer_parts:
+        c.setFillColor(gray_color)
+        c.setFont("Times-Roman", 7)
+        c.drawCentredString(365, 26, "  ·  ".join(footer_parts))
 
     # === FOOTER BIBLE VERSE ===
     c.setFillColor(gray_color)
@@ -652,12 +894,25 @@ def _create_or_get_certificate(service_type: str, linked_object, design_template
         raise ValueError("Invalid design template for selected service type.")
 
     content_type = ContentType.objects.get_for_model(linked_object.__class__)
-    certificate, _ = Certificate.objects.get_or_create(
-        service_type=service_type,
-        content_type=content_type,
-        object_id=linked_object.id,
-        defaults={"design_template": design_template},
+    # Reuse the current valid certificate. A revoked one stays on record as revoked,
+    # and a fresh certificate with a new number is issued in its place.
+    certificate = (
+        Certificate.objects.filter(
+            service_type=service_type,
+            content_type=content_type,
+            object_id=linked_object.id,
+            is_valid=True,
+        )
+        .order_by("-created_at")
+        .first()
     )
+    if certificate is None:
+        certificate = Certificate.objects.create(
+            service_type=service_type,
+            content_type=content_type,
+            object_id=linked_object.id,
+            design_template=design_template,
+        )
     if certificate.design_template != design_template:
         certificate.design_template = design_template
         certificate.save(update_fields=["design_template", "updated_at"])
@@ -681,28 +936,30 @@ def render_baptism_preview_pdf(baptism: Baptism, design_template: str) -> bytes:
 
 def generate_baptism_certificate(baptism: Baptism, design_template: str = "baptism_og") -> Certificate:
     certificate = _create_or_get_certificate(Certificate.BAPTISM, baptism, design_template)
-    _save_certificate_pdf(certificate, _draw_baptism)
+    # Complete first: saving a completed baptism assigns its register number,
+    # which is printed on the certificate.
     baptism.certificate_generated = True
-    baptism.status = "Completed" if baptism.status != "Completed" else baptism.status
+    baptism.status = "Completed"
     baptism.save(update_fields=["certificate_generated", "status", "updated_at"])
+    _save_certificate_pdf(certificate, _draw_baptism)
     return certificate
 
 
-def generate_dedication_certificate(dedication: BabyDedication, design_template: str = "dedication_cream_gold") -> Certificate:
+def generate_dedication_certificate(dedication: BabyDedication, design_template: str = "dedication_og") -> Certificate:
     certificate = _create_or_get_certificate(Certificate.DEDICATION, dedication, design_template)
     _save_certificate_pdf(certificate, _draw_dedication)
+    # A certificate records a completed dedication; it does not change the status.
     dedication.certificate_generated = True
-    dedication.status = "Completed" if dedication.status != "Completed" else dedication.status
-    dedication.save(update_fields=["certificate_generated", "status", "updated_at"])
+    dedication.save(update_fields=["certificate_generated", "updated_at"])
     return certificate
 
 
 def generate_wedding_certificate(wedding: Wedding, design_template: str = "wedding_ivory_gold") -> Certificate:
     certificate = _create_or_get_certificate(Certificate.WEDDING, wedding, design_template)
     _save_certificate_pdf(certificate, _draw_wedding)
+    # The status stays "Married": a certificate records the marriage, it does not change it.
     wedding.certificate_generated = True
-    wedding.status = "Completed" if wedding.status != "Completed" else wedding.status
-    wedding.save(update_fields=["certificate_generated", "status", "updated_at"])
+    wedding.save(update_fields=["certificate_generated", "updated_at"])
     return certificate
 
 

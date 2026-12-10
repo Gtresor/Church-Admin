@@ -267,10 +267,17 @@
                   <li><a class="dropdown-item" href="{% url 'admin_baptism_review' item.id %}">Manage</a></li>
                   <li><hr class="dropdown-divider"></li>
                   <li>
-                    <form method="post" action="{% url 'admin_baptism_cancel' item.id %}" style="display:inline;">
-                      {% csrf_token %}
-                      <button type="submit" class="dropdown-item text-danger" onclick="return confirm('Cancel this baptism record?')">Cancel</button>
-                    </form>
+                    <a class="dropdown-item text-danger" href="{% url 'admin_delete_review' 'baptism' item.id %}">Delete&hellip;</a>
+                  </li>
+                  <li>
+                    {% if item.status == 'Pending' or item.status == 'Approved' or item.status == 'Scheduled' %}
+                    <button type="button" class="dropdown-item text-danger"
+                      data-bs-toggle="modal" data-bs-target="#cancelBaptismModal"
+                      data-cancel-url="{% url 'admin_baptism_cancel' item.id %}"
+                      data-person="{{ item.person }}">
+                      Cancel
+                    </button>
+                    {% endif %}
                   </li>
                 </ul>
               </div>
@@ -285,4 +292,35 @@
   </div>
   {% include 'partials/pagination.html' with page_query=page_query %}
 </div>
+
+<div class="modal fade" id="cancelBaptismModal" tabindex="-1" aria-labelledby="cancelBaptismModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <form id="cancelBaptismForm" method="post">
+        {% csrf_token %}
+        <div class="modal-header">
+          <h5 class="modal-title" id="cancelBaptismModalLabel">Cancel Baptism Request</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <p>Cancel the baptism request for <strong id="cancelBaptismPerson"></strong>?</p>
+          <label for="cancelBaptismReason" class="form-label">Cancellation reason</label>
+          <textarea id="cancelBaptismReason" name="admin_comment" class="form-control" rows="4" required></textarea>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Keep Request</button>
+          <button type="submit" class="btn btn-danger">Cancel Request</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+<script>
+document.getElementById('cancelBaptismModal').addEventListener('show.bs.modal', function (event) {
+  var button = event.relatedTarget;
+  document.getElementById('cancelBaptismPerson').textContent = button.dataset.person || '';
+  document.getElementById('cancelBaptismForm').action = button.dataset.cancelUrl || '';
+  document.getElementById('cancelBaptismReason').value = '';
+});
+</script>
 {% endblock %}

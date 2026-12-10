@@ -1,0 +1,60 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="pg-page">
+
+<div class="pg-card mb-3" style="border-left:4px solid #667eea;">
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <div>
+      <h4 class="mb-0" style="color:#1a202c;font-weight:700;">Deleted Records</h4>
+      <div class="pg-gradient-accent"></div>
+      <p class="mb-0 mt-2" style="font-size:0.85rem;color:#718096;">Every record removed through the delete review page, with who removed it, why, and a copy of its details.</p>
+    </div>
+    <form method="get" class="d-flex gap-2">
+      <input name="q" value="{{ q }}" class="pg-input" placeholder="Search name, type or reason">
+      <button class="pg-btn-outline" type="submit">Search</button>
+    </form>
+  </div>
+</div>
+
+<div class="pg-card">
+  {% for record in page_obj %}
+  <details style="border-bottom:1px solid #eef2f7;padding:0.75rem 0;">
+    <summary style="cursor:pointer;list-style:none;">
+      <div class="d-flex justify-content-between flex-wrap gap-2">
+        <div>
+          <span style="font-size:0.75rem;background:#eef2ff;color:#3730a3;padding:0.15rem 0.55rem;border-radius:999px;font-weight:600;">{{ record.record_type }}</span>
+          <strong style="color:#2d3748;margin-left:0.4rem;">{{ record.record_label }}</strong>
+          {% if record.snapshot.override %}<span style="font-size:0.72rem;background:#ffedd5;color:#9a3412;padding:0.15rem 0.55rem;border-radius:999px;font-weight:600;margin-left:0.3rem;">Override</span>{% endif %}
+        </div>
+        <span style="font-size:0.82rem;color:#a0aec0;">{{ record.created_at|date:"d M Y, H:i" }} &middot; {{ record.deleted_by.get_full_name|default:record.deleted_by.username|default:"Unknown" }}</span>
+      </div>
+      <div style="font-size:0.88rem;color:#4a5568;margin-top:0.3rem;"><em>Reason:</em> {{ record.reason }}</div>
+    </summary>
+    {% if record.snapshot.override %}
+    <div class="mt-2 p-2" style="background:#fff7ed;border:1px solid #fed7aa;border-radius:0.5rem;font-size:0.82rem;color:#7c2d12;">
+      <strong>Rules overridden:</strong>
+      <ul class="mb-1">{% for rule in record.snapshot.override.rules_overridden %}<li>{{ rule }}</li>{% endfor %}</ul>
+      {% if record.snapshot.override.deleted_with_it %}<strong>Deleted with it:</strong> {{ record.snapshot.override.deleted_with_it|join:", " }}{% endif %}
+      {% if record.snapshot.override.marital_status %}<div class="mt-1"><strong>Marital status:</strong> {{ record.snapshot.override.marital_status|join:"; " }}</div>{% endif %}
+    </div>
+    {% endif %}
+    <div class="mt-2" style="font-size:0.82rem;">
+      <div style="color:#718096;margin-bottom:0.25rem;">Details at the time of deletion (record id {{ record.record_id }}):</div>
+      <pre style="background:#f7f9fc;border:1px solid #e2e8f0;border-radius:0.5rem;padding:0.75rem;max-height:320px;overflow:auto;white-space:pre-wrap;">{{ record.snapshot|pprint }}</pre>
+    </div>
+  </details>
+  {% empty %}
+  <p class="mb-0" style="color:#a0aec0;">No records have been deleted{% if q %} matching "{{ q }}"{% endif %}.</p>
+  {% endfor %}
+
+  {% if page_obj.has_other_pages %}
+  <div class="d-flex gap-2 mt-3">
+    {% if page_obj.has_previous %}<a class="pg-btn-outline pg-btn-sm" href="?q={{ q|urlencode }}&page={{ page_obj.previous_page_number }}">Previous</a>{% endif %}
+    <span style="font-size:0.85rem;color:#718096;align-self:center;">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+    {% if page_obj.has_next %}<a class="pg-btn-outline pg-btn-sm" href="?q={{ q|urlencode }}&page={{ page_obj.next_page_number }}">Next</a>{% endif %}
+  </div>
+  {% endif %}
+</div>
+
+</div>
+{% endblock %}

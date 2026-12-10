@@ -3,15 +3,22 @@ from django.utils.html import format_html
 from .models import AdminProfile, AvailableSlot, BabyDedication, Baptism, BlackoutDate, Certificate, MemberAccount, Officiant, Person, Wedding
 
 
+class NoDeleteAdmin(admin.ModelAdmin):
+	"""Church records are deleted only through the app's delete review, so each deletion keeps a copy and a reason."""
+
+	def has_delete_permission(self, request, obj=None):
+		return False
+
+
 @admin.register(Person)
-class PersonAdmin(admin.ModelAdmin):
+class PersonAdmin(NoDeleteAdmin):
 	list_display = ("first_name", "last_name", "gender", "is_member", "is_active")
 	list_filter = ("gender", "is_member", "is_active")
 	search_fields = ("first_name", "last_name", "email", "phone")
 
 
 @admin.register(MemberAccount)
-class MemberAccountAdmin(admin.ModelAdmin):
+class MemberAccountAdmin(NoDeleteAdmin):
 	list_display = ("user", "person", "created_at")
 	search_fields = ("user__username", "person__first_name", "person__last_name")
 
@@ -23,7 +30,7 @@ class AdminProfileAdmin(admin.ModelAdmin):
 
 
 @admin.register(Officiant)
-class OfficiantAdmin(admin.ModelAdmin):
+class OfficiantAdmin(NoDeleteAdmin):
 	list_display = ("name", "title", "is_active")
 	list_filter = ("is_active",)
 	search_fields = ("name", "title")
@@ -46,7 +53,7 @@ class AvailableSlotAdmin(admin.ModelAdmin):
 
 
 @admin.register(Baptism)
-class BaptismAdmin(admin.ModelAdmin):
+class BaptismAdmin(NoDeleteAdmin):
 	list_display = ("person", "status", "available_slot", "baptism_date", "certificate_generated")
 	list_filter = ("status", "certificate_generated")
 	search_fields = ("person__first_name", "person__last_name", "officiant")
@@ -60,7 +67,7 @@ class BaptismAdmin(admin.ModelAdmin):
 
 
 @admin.register(BabyDedication)
-class BabyDedicationAdmin(admin.ModelAdmin):
+class BabyDedicationAdmin(NoDeleteAdmin):
 	list_display = ("child", "father", "mother", "status", "available_slot", "dedication_date", "certificate_generated")
 	list_filter = ("status", "certificate_generated")
 	search_fields = (
@@ -80,7 +87,7 @@ class BabyDedicationAdmin(admin.ModelAdmin):
 
 
 @admin.register(Wedding)
-class WeddingAdmin(admin.ModelAdmin):
+class WeddingAdmin(NoDeleteAdmin):
 	list_display = ("groom", "bride", "status", "available_slot", "wedding_date", "certificate_generated")
 	list_filter = ("status", "certificate_generated")
 	search_fields = ("groom__first_name", "bride__first_name", "officiant")
@@ -96,7 +103,7 @@ class WeddingAdmin(admin.ModelAdmin):
 
 
 @admin.register(Certificate)
-class CertificateAdmin(admin.ModelAdmin):
+class CertificateAdmin(NoDeleteAdmin):
 	list_display = ("certificate_number", "service_type", "issued_date", "is_valid")
 	list_filter = ("service_type", "is_valid")
 	search_fields = ("certificate_number",)

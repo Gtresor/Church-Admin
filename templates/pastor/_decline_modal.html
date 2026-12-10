@@ -1,0 +1,26 @@
+<div class="modal fade" id="declineModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <form method="post" id="declineForm">
+        {% csrf_token %}
+        <div class="modal-header"><h5 class="modal-title">Decline <span id="declineTitle"></span></h5></div>
+        <div class="modal-body">
+          <p style="font-size:0.88rem;color:#4a5568;">The church office will be told to find another officiant. The family is not told until a new officiant is set.</p>
+          <label class="pg-label">Reason</label>
+          <textarea name="reason" class="pg-input" rows="3" required placeholder="e.g. travelling for a conference"></textarea>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="pg-btn-outline" data-bs-dismiss="modal">Keep it</button>
+          <button type="submit" class="pg-btn-danger">Decline</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+<script>
+document.getElementById('declineModal')?.addEventListener('show.bs.modal', (e) => {
+  const btn = e.relatedTarget;
+  document.getElementById('declineForm').action = btn.dataset.declineUrl;
+  document.getElementById('declineTitle').textContent = btn.dataset.title.toLowerCase();
+});
+</script>

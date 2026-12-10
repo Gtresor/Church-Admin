@@ -66,10 +66,7 @@
           <td>
             <div class="d-flex gap-2">
               <a href="{% url 'admin_kid_edit' kid.id %}" class="pg-btn-outline pg-btn-sm">Edit</a>
-              <form method="post" action="{% url 'admin_kid_delete' kid.id %}">
-                {% csrf_token %}
-                <button class="pg-btn-danger pg-btn-sm">Delete</button>
-              </form>
+              <a href="{% url 'admin_delete_review' 'kid' kid.id %}" class="pg-btn-danger pg-btn-sm">Delete&hellip;</a>
             </div>
           </td>
         </tr>

@@ -37,6 +37,81 @@
 </div>
 {% endif %}
 
+<!-- Actual Wedding status (once WeddingRequest is approved and Wedding record exists) -->
+{% if linked_wedding %}
+  {% if linked_wedding.status == 'Married' %}
+  <div class="pg-card mb-4" style="border-left:4px solid #7c3aed;background:linear-gradient(135deg,#faf5ff,#ede9fe);">
+    <div class="d-flex align-items-center justify-content-between flex-wrap gap-3">
+      <div class="d-flex align-items-center gap-3">
+        <div style="width:48px;height:48px;border-radius:50%;background:#ddd6fe;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#5b21b6" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" fill="#5b21b6" stroke="none"/></svg>
+        </div>
+        <div>
+          <p class="mb-0" style="font-weight:700;color:#4c1d95;font-size:1rem;">Congratulations! Your marriage has been registered.</p>
+          {% if linked_wedding.wedding_date %}
+          <p class="mb-0 mt-1" style="font-size:0.85rem;color:#6d28d9;">
+            Wedding date: {{ linked_wedding.wedding_date|date:"l, d F Y" }}
+          </p>
+          {% endif %}
+          {% if not wedding_cert %}
+          <p class="mb-0 mt-1" style="font-size:0.82rem;color:#7c3aed;">Your marriage certificate is being prepared.</p>
+          {% endif %}
+        </div>
+      </div>
+      {% if wedding_cert %}
+      <a href="{{ wedding_cert.certificate_file.url }}" class="pg-btn-primary" download
+         style="background:linear-gradient(135deg,#7c3aed,#5b21b6);">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        Download Marriage Certificate
+      </a>
+      {% endif %}
+    </div>
+  </div>
+  {% elif linked_wedding.status == 'Scheduled' %}
+  <div class="pg-card mb-4" style="border-left:4px solid #3b82f6;background:linear-gradient(135deg,#eff6ff,#dbeafe);">
+    <div class="d-flex align-items-center gap-3">
+      <div style="width:44px;height:44px;border-radius:50%;background:#bfdbfe;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1d4ed8" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+      </div>
+      <div>
+        <p class="mb-0" style="font-weight:700;color:#1e40af;font-size:1rem;">Your wedding has been scheduled!</p>
+        {% if linked_wedding.wedding_date %}
+        <p class="mb-0 mt-1" style="font-size:0.85rem;color:#1d4ed8;">
+          Date: {{ linked_wedding.wedding_date|date:"l, d F Y" }}{% if linked_wedding.wedding_time %} at {{ linked_wedding.wedding_time|time:"H:i" }}{% endif %}
+          {% if linked_wedding.officiant_display %}&nbsp;&bull;&nbsp;Officiant: {{ linked_wedding.officiant_display }}{% endif %}
+        </p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
+  {% if linked_wedding.status == 'Approved' or linked_wedding.status == 'Scheduled' or counselling_sessions %}
+  <!-- Pre-marital counselling -->
+  <div class="pg-card mb-4">
+    <div class="pg-section-title mb-2">Pre-marital counselling</div>
+    <p style="font-size:0.88rem;color:#4a5568;" class="mb-2">
+      {% if linked_wedding.counselling_pastor %}Your counselling pastor is <strong>{{ linked_wedding.counselling_pastor }}</strong>.{% else %}The church will assign a counselling pastor.{% endif %}
+      {% if linked_wedding.counselling_completed %}<span style="color:#065f46;font-weight:600;"> Counselling is complete.</span>{% else %} Both of you are expected at each session.{% endif %}
+    </p>
+    {% if counselling_sessions %}
+    <ul class="list-unstyled mb-0" style="font-size:0.88rem;">
+      {% for session in counselling_sessions %}
+      <li class="py-1" style="border-bottom:1px solid #eef2f7;">
+        <strong>{{ session.date|date:"D d M Y" }}</strong>{% if session.time %} at {{ session.time|time:"H:i" }}{% endif %}
+        {% if session.location %}&middot; {{ session.location }}{% endif %}
+        {% if session.topic %}&middot; {{ session.topic }}{% endif %}
+        <span class="pg-status-badge" style="font-size:0.7rem;">{{ session.status }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="mb-0" style="font-size:0.85rem;color:#a0aec0;">No sessions booked yet. Your pastor will set the dates.</p>
+    {% endif %}
+  </div>
+  {% endif %}
+{% endif %}
+
 <!-- Details -->
 <div class="pg-card mb-4">
   <div class="pg-section-title mb-3">
@@ -55,18 +130,6 @@
     <div class="pg-info-cell">
       <span class="pg-label">Partner</span>
       <span class="pg-value">{{ wrequest.partner|default:"Non-member partner" }}</span>
-    </div>
-    <div class="pg-info-cell">
-      <span class="pg-label">Partner Consented</span>
-      <span class="pg-value">
-        {% if wrequest.partner_consented %}
-          <span class="pg-status-badge pg-status-completed">&#10003; Yes</span>
-        {% elif wrequest.partner_is_member %}
-          <span class="pg-status-badge pg-status-pending">Awaiting</span>
-        {% else %}
-          <span style="color:#a0aec0;font-size:0.85rem;">N/A</span>
-        {% endif %}
-      </span>
     </div>
     {% if wrequest.available_slot %}
     <div class="pg-info-cell">
@@ -87,19 +150,6 @@
   </div>
   {% endif %}
 </div>
-
-<!-- Partner invite link (member partner, not yet consented) -->
-{% if wrequest.partner_is_member and not wrequest.partner_consented %}
-<div class="pg-card mb-4" style="border-left:4px solid #f59e0b;">
-  <div style="font-weight:700;color:#92400e;margin-bottom:0.5rem;">Partner Confirmation Required</div>
-  <p style="font-size:0.88rem;color:#4a5568;margin-bottom:0.75rem;">Share this link with your partner so they can confirm their participation:</p>
-  <div class="d-flex gap-2 mb-2">
-    <input type="text" class="pg-input" value="{{ invite_url }}" id="inviteLink" readonly style="flex:1;">
-    <button class="pg-btn-outline" onclick="navigator.clipboard.writeText(document.getElementById('inviteLink').value)">Copy</button>
-  </div>
-  <p style="font-size:0.8rem;color:#718096;margin-bottom:0;">The link is unique to this request. Your partner must be logged in to confirm.</p>
-</div>
-{% endif %}
 
 <!-- Action buttons -->
 <div class="d-flex flex-wrap gap-2 mb-3">
@@ -122,11 +172,19 @@
   </form>
   {% endif %}
 
+  {% if can_delete %}
+  <form method="post" action="{% url 'member_wedding_delete' wrequest.id %}" class="m-0"
+        onsubmit="return confirm('Permanently delete this wedding request?');">
+    {% csrf_token %}
+    <button type="submit" class="pg-btn-danger">Delete Request</button>
+  </form>
+  {% endif %}
+
   {% if can_cancel %}
   <button type="button" class="pg-btn-danger" data-bs-toggle="modal" data-bs-target="#cancelModal"
           style="background:transparent;border:1.5px solid #ef4444;color:#ef4444;">
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
-    Remove Request
+    Cancel Request
   </button>
   {% endif %}
 </div>
@@ -137,20 +195,19 @@
   <div class="modal-dialog modal-dialog-centered">
     <div class="modal-content pg-modal-content">
       <div class="pg-modal-header">
-        <h5 class="modal-title" id="cancelModalLabel" style="font-weight:700;color:#1a202c;">Remove Wedding Request</h5>
+        <h5 class="modal-title" id="cancelModalLabel" style="font-weight:700;color:#1a202c;">Cancel Wedding Request</h5>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <div class="pg-modal-body">
         <p style="color:#4a5568;font-size:0.92rem;margin:0;">
-          Are you sure you want to remove this wedding request? It will be permanently deleted and the church administration will be notified.
-          You can submit a new request later if you change your mind.
+          Are you sure you want to cancel this wedding request? The request will remain on record. You can submit a new request later.
         </p>
       </div>
       <div class="pg-modal-footer d-flex justify-content-end gap-2">
         <button type="button" class="pg-btn-outline" data-bs-dismiss="modal">Keep Request</button>
         <form method="post" action="{% url 'member_wedding_cancel' wrequest.id %}" class="m-0">
           {% csrf_token %}
-          <button type="submit" class="pg-btn-danger">Yes, Remove Request</button>
+          <button type="submit" class="pg-btn-danger">Yes, Cancel Request</button>
         </form>
       </div>
     </div>

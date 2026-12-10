@@ -170,6 +170,7 @@
         <h4 class="mb-0" style="color:#1a202c;font-weight:700;">Dedication Requests</h4>
         <div class="dl-gradient-accent"></div>
       </div>
+      <a href="{% url 'admin_dedication_create' %}" class="dl-btn-primary">+ New Dedication</a>
     </div>
   </div>
 
@@ -244,10 +245,17 @@
                   <li><a class="dropdown-item" href="{% url 'admin_dedication_review' item.id %}">Manage</a></li>
                   <li><hr class="dropdown-divider"></li>
                   <li>
-                    <form method="post" action="{% url 'admin_dedication_cancel' item.id %}" style="display:inline;">
-                      {% csrf_token %}
-                      <button type="submit" class="dropdown-item text-danger" onclick="return confirm('Cancel this dedication record?')">Cancel</button>
-                    </form>
+                    <a class="dropdown-item text-danger" href="{% url 'admin_delete_review' 'dedication' item.id %}">Delete&hellip;</a>
+                  </li>
+                  <li>
+                    {% if item.status == 'Pending' or item.status == 'Approved' or item.status == 'Scheduled' %}
+                    <button type="button" class="dropdown-item text-danger"
+                      data-bs-toggle="modal" data-bs-target="#cancelDedicationModal"
+                      data-cancel-url="{% url 'admin_dedication_cancel' item.id %}"
+                      data-child="{{ item.child }}">
+                      Cancel
+                    </button>
+                    {% endif %}
                   </li>
                 </ul>
               </div>
@@ -262,4 +270,35 @@
   </div>
   {% include 'partials/pagination.html' with page_query=page_query %}
 </div>
+
+<div class="modal fade" id="cancelDedicationModal" tabindex="-1" aria-labelledby="cancelDedicationModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <form id="cancelDedicationForm" method="post">
+        {% csrf_token %}
+        <div class="modal-header">
+          <h5 class="modal-title" id="cancelDedicationModalLabel">Cancel Dedication Request</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <p>Cancel the dedication request for <strong id="cancelDedicationChild"></strong>?</p>
+          <label for="cancelDedicationReason" class="form-label">Cancellation reason</label>
+          <textarea id="cancelDedicationReason" name="admin_comment" class="form-control" rows="4" required></textarea>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Keep Request</button>
+          <button type="submit" class="btn btn-danger">Cancel Request</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+<script>
+document.getElementById('cancelDedicationModal').addEventListener('show.bs.modal', function (event) {
+  var button = event.relatedTarget;
+  document.getElementById('cancelDedicationChild').textContent = button.dataset.child || '';
+  document.getElementById('cancelDedicationForm').action = button.dataset.cancelUrl || '';
+  document.getElementById('cancelDedicationReason').value = '';
+});
+</script>
 {% endblock %}

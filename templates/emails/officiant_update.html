@@ -1,0 +1,15 @@
+{% extends "emails/_base.html" %}
+{% block body %}
+<p style="font-size:15px;margin:0 0 8px 0;">Dear {{ name }},</p>
+<p style="font-size:14px;color:#4a5568;line-height:1.6;margin:0 0 20px 0;">{{ message }}</p>
+{% if details %}
+<div style="background:#f7fafc;border-left:4px solid #667eea;border-radius:6px;padding:16px 20px;margin:0 0 24px 0;">
+  <table style="font-size:13px;color:#2d3748;" cellpadding="0" cellspacing="0">
+    {% for label, value in details %}
+    <tr><td style="padding:3px 12px 3px 0;font-weight:600;">{{ label }}</td><td>{{ value }}</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endif %}
+<p style="font-size:13px;color:#718096;margin:0;">You can see your full schedule in the pastor portal.</p>
+{% endblock %}

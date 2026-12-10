@@ -293,8 +293,12 @@
         <div class="row g-3">
           <div class="col-6"><div class="br-field-group"><span class="br-label">Request Date</span><span class="br-value">{{ item.request_date|date:'M d, Y' }}</span></div></div>
           <div class="col-6"><div class="br-field-group"><span class="br-label">Baptism Date</span><span class="br-value">{{ item.baptism_date|date:'M d, Y'|default:'Not set' }}</span></div></div>
-          <div class="col-6"><div class="br-field-group"><span class="br-label">Officiant</span><span class="br-value">{{ item.officiant|default:'Not assigned' }}</span></div></div>
+          <div class="col-6"><div class="br-field-group"><span class="br-label">Officiant</span><span class="br-value">{{ item.officiant_display|default:'Not assigned' }}</span></div></div>
           <div class="col-6"><div class="br-field-group"><span class="br-label">Slot</span><span class="br-value">{{ item.available_slot.date|date:'M d, Y'|default:'None' }}{% if item.available_slot.time %} at {{ item.available_slot.time|time:'H:i' }}{% endif %}</span></div></div>
+          <div class="col-6"><div class="br-field-group"><span class="br-label">Location</span><span class="br-value">{{ item.location|default:'-' }}</span></div></div>
+          <div class="col-6"><div class="br-field-group"><span class="br-label">Register No.</span><span class="br-value">{{ item.register_number|default:'Assigned on completion' }}</span></div></div>
+          <div class="col-6"><div class="br-field-group"><span class="br-label">Preparation</span><span class="br-value">{% if item.preparation_completed %}Completed{% else %}Not completed{% endif %}{% if item.preparation_pastor %} &middot; {{ item.preparation_pastor }}{% endif %}</span></div></div>
+          <div class="col-6"><div class="br-field-group"><span class="br-label">Witnesses / Sponsors</span><span class="br-value" style="font-size:0.85rem;">{{ item.witnesses|linebreaksbr|default:'-' }}</span></div></div>
         </div>
         {% if item.admin_comment %}
         <div class="mt-3 pt-3" style="border-top:1px solid #eef2f7;">
@@ -307,6 +311,40 @@
       </div>
     </div>
   </div>
+
+  {% if item.status != 'Cancelled' %}
+  <!-- Editable baptism details -->
+  <div class="br-card mb-3">
+    <div class="br-section-title">Edit Baptism Details</div>
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="update_details">
+      <div class="row g-3">
+        <div class="col-md-6">
+          <label class="br-label" for="baptismLocation">Location</label>
+          <input id="baptismLocation" type="text" name="location" class="br-input" maxlength="200" value="{{ item.location }}" placeholder="e.g. Main sanctuary pool">
+          <div class="form-check mt-3">
+            <input class="form-check-input" type="checkbox" name="preparation_completed" id="baptismPrep" {% if item.preparation_completed %}checked{% endif %}>
+            <label class="form-check-label" for="baptismPrep">Baptism preparation completed (classes attended / testimony given)</label>
+          </div>
+          <label class="br-label mt-3" for="preparationPastor">Preparing pastor</label>
+          <select id="preparationPastor" name="preparation_pastor_id" class="br-select">
+            <option value="">— None (staff record preparation) —</option>
+            {% for officiant in officiants %}
+            <option value="{{ officiant.id }}" {% if item.preparation_pastor_id == officiant.id %}selected{% endif %}>{{ officiant }}</option>
+            {% endfor %}
+          </select>
+          <div style="font-size:0.78rem;color:#718096;margin-top:0.25rem;">This pastor sees the candidate under Pastoral Tasks and confirms preparation there.</div>
+        </div>
+        <div class="col-md-6">
+          <label class="br-label" for="baptismWitnesses">Witnesses / Sponsors (one per line)</label>
+          <textarea id="baptismWitnesses" name="witnesses" class="br-input" rows="3">{{ item.witnesses }}</textarea>
+        </div>
+      </div>
+      <button class="br-btn-outline mt-3" type="submit">Save Details</button>
+    </form>
+  </div>
+  {% endif %}
 
   <!-- Actions Panel -->
   <div class="br-card mb-3" style="border: 1.5px solid rgba(102, 126, 234, 0.2);">
@@ -346,7 +384,7 @@
             <select name="officiant_id" class="br-select" required>
               <option value="">Select officiant</option>
               {% for officiant in officiants %}
-              <option value="{{ officiant.id }}" {% if item.officiant == officiant|stringformat:'s' %}selected{% endif %}>{{ officiant }}</option>
+              <option value="{{ officiant.id }}" {% if item.officiant_obj_id == officiant.id %}selected{% endif %}>{{ officiant }}</option>
               {% endfor %}
             </select>
           </div>
@@ -363,27 +401,41 @@
       <!-- Action buttons -->
       <div class="d-flex gap-2 flex-wrap">
         {% if item.status == 'Pending' %}
-          <button class="br-btn-success" name="action" value="approve">
+          {% if approve_block %}
+          <span style="font-size:0.85rem;color:#991b1b;background:#fef2f2;border-radius:0.5rem;padding:0.45rem 0.7rem;align-self:center;">Cannot approve: {{ approve_block }}</span>
+          {% else %}
+          {% if not item.preparation_completed %}
+          <label class="d-flex align-items-center gap-2" style="font-size:0.85rem;color:#4a5568;align-self:center;">
+            <input type="checkbox" name="preparation_completed" id="approvePrep" class="form-check-input m-0">
+            Preparation completed (classes attended / testimony given)
+          </label>
+          {% endif %}
+          <button class="br-btn-success" name="action" value="approve" id="approveButton" {% if not item.preparation_completed %}disabled title="Tick preparation completed first"{% endif %}>
             <svg class="br-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
             Approve
           </button>
-          <button class="br-btn-danger" name="action" value="reject">
+          {% endif %}
+          <button type="button" class="br-btn-danger" data-bs-toggle="modal" data-bs-target="#baptismRejectModal">
             <svg class="br-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
             Reject
           </button>
         {% elif item.status == 'Approved' %}
-          <button class="br-btn-danger" name="action" value="reject">
+          <button type="button" class="br-btn-danger" data-bs-toggle="modal" data-bs-target="#baptismRejectModal">
             <svg class="br-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
             Reject
           </button>
         {% elif item.status == 'Scheduled' %}
+          {% if baptism_date_reached %}
           <button class="br-btn-success" name="action" value="complete">
             <svg class="br-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
             Complete
           </button>
+          {% else %}
+          <span style="font-size:0.85rem;color:#718096;align-self:center;">Can be marked completed from {{ item.baptism_date|date:"d M Y" }}.</span>
+          {% endif %}
         {% endif %}
         {% if item.status != 'Completed' and item.status != 'Rejected' and item.status != 'Cancelled' %}
-          <button class="br-btn-danger" name="action" value="cancel">
+          <button type="button" class="br-btn-danger" data-bs-toggle="modal" data-bs-target="#baptismCancelModal">
             <svg class="br-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
             Cancel
           </button>
@@ -392,10 +444,56 @@
 
       <!-- Admin comment -->
       <div class="mt-3">
-        <label class="br-label">Admin Comment</label>
-        <textarea name="admin_comment" class="br-input" rows="2" placeholder="Add a note or rejection reason...">{{ item.admin_comment }}</textarea>
+        <label class="br-label">Admin Note (optional)</label>
+        <textarea name="admin_comment" class="br-input" rows="2" placeholder="Add an optional note for this request...">{{ item.admin_comment }}</textarea>
       </div>
     </form>
+  </div>
+
+  <div class="modal fade" id="baptismRejectModal" tabindex="-1" aria-labelledby="baptismRejectModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <form method="post">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="reject">
+          <div class="modal-header">
+            <h5 class="modal-title" id="baptismRejectModalLabel">Reject Baptism Request</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body">
+            <label for="baptismRejectReason" class="form-label">Rejection reason</label>
+            <textarea id="baptismRejectReason" name="admin_comment" class="form-control" rows="4" required></textarea>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Keep Request</button>
+            <button type="submit" class="btn btn-danger">Reject Request</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal fade" id="baptismCancelModal" tabindex="-1" aria-labelledby="baptismCancelModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <form method="post">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="cancel">
+          <div class="modal-header">
+            <h5 class="modal-title" id="baptismCancelModalLabel">Cancel Baptism Request</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body">
+            <label for="baptismCancelReason" class="form-label">Cancellation reason</label>
+            <textarea id="baptismCancelReason" name="admin_comment" class="form-control" rows="4" required></textarea>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Keep Request</button>
+            <button type="submit" class="btn btn-danger">Cancel Request</button>
+          </div>
+        </form>
+      </div>
+    </div>
   </div>
 
   <!-- Certificate Section -->
@@ -409,6 +507,7 @@
     </div>
     <p style="color:#718096;font-size:0.85rem;margin-bottom:1rem;">Generate, preview, or download the baptism certificate.</p>
     <div class="d-flex gap-3 flex-wrap align-items-end">
+      {% if baptism_date_reached %}
       <form method="post" action="{% url 'admin_generate_baptism_certificate' item.id %}" style="display:inline;">
         {% csrf_token %}
         <button class="br-btn-primary" type="submit">
@@ -416,6 +515,9 @@
           {% if latest_certificate %}Regenerate{% else %}Generate{% endif %}
         </button>
       </form>
+      {% else %}
+      <span style="font-size:0.85rem;color:#718096;">The certificate can be issued from {{ item.baptism_date|date:"d M Y" }}.</span>
+      {% endif %}
       <form method="post" action="{% url 'admin_preview_baptism_certificate' item.id %}" target="_blank" style="display:inline;">
         {% csrf_token %}
         <button class="br-btn-outline" type="submit">
@@ -432,5 +534,37 @@
     </div>
   </div>
   {% endif %}
+
+  {% include 'partials/change_officiant.html' with kind='baptism' %}
+
+  <!-- History -->
+  <div class="br-card-sm mt-3">
+    <div class="br-section-title">History</div>
+    {% if history %}
+    <ul class="list-unstyled mb-0">
+      {% for entry in history %}
+      <li style="padding:0.6rem 0;border-bottom:1px solid #eef2f7;font-size:0.88rem;">
+        <div>
+          <strong style="color:#2d3748;">{{ entry.action_label }}</strong>
+          {% if entry.from_status and entry.from_status != entry.to_status %}
+            <span style="color:#718096;">&middot; {{ entry.from_status }} &rarr; {{ entry.to_status }}</span>
+          {% endif %}
+          <span style="color:#a0aec0;float:right;">{{ entry.created_at|date:"d M Y, H:i" }}{% if entry.actor %} &middot; {{ entry.actor.get_full_name|default:entry.actor.username }}{% endif %}</span>
+        </div>
+        {% if entry.comment %}<div style="color:#4a5568;font-style:italic;margin-top:0.2rem;">{{ entry.comment }}</div>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p style="color:#a0aec0;font-size:0.85rem;margin-bottom:0;">No history recorded yet.</p>
+    {% endif %}
+  </div>
 </div>
+<script>
+(() => {
+  const prep = document.getElementById('approvePrep');
+  const button = document.getElementById('approveButton');
+  if (prep && button) prep.addEventListener('change', () => { button.disabled = !prep.checked; });
+})();
+</script>
 {% endblock %}
