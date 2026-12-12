@@ -33,7 +33,7 @@
           {% endfor %}
         </select>
       </div>
-      <div class="col-md-4"><label class="pg-label">Phone</label><input name="phone" class="pg-input" value="{% if f %}{{ f.phone }}{% else %}{{ officiant.phone|default:'' }}{% endif %}"></div>
+      <div class="col-md-4"><label class="pg-label">Phone</label><input name="phone" class="pg-input" value="{% if f %}{{ f.phone }}{% else %}{{ officiant.phone|default:'' }}{% endif %}"{% if officiant %} data-contact-owner="officiant:{{ officiant.id }}"{% endif %}></div>
       <div class="col-md-4">
         <label class="pg-label">Printed on certificates as</label>
         <div class="pg-input" style="background:#eef2f7;color:#4a5568;">{{ officiant|default:"Title First Last" }}</div>
@@ -111,7 +111,7 @@
       {% csrf_token %}
       <div class="row g-2">
         <div class="col-md-4"><label class="pg-label">Username</label><input name="username" class="pg-input" required></div>
-        <div class="col-md-4"><label class="pg-label">Email (required, for notifications)</label><input type="email" name="email" class="pg-input" required></div>
+        <div class="col-md-4"><label class="pg-label">Email (required, for notifications)</label><input type="email" name="email" class="pg-input" required data-contact-owner="officiant:{{ officiant.id }}"></div>
         <div class="col-md-4"><label class="pg-label">Temporary password</label><input type="password" name="password" class="pg-input" autocomplete="new-password" required></div>
       </div>
       <button class="pg-btn-primary pg-btn-sm mt-3" name="login_action" value="create">Create pastor login</button>

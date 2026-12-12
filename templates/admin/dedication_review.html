@@ -325,7 +325,7 @@
     <div class="row g-3">
       <div class="col-md-3"><div class="dr-field-group"><span class="dr-label">Request Date</span><span class="dr-value">{{ item.request_date|date:'M d, Y' }}</span></div></div>
       <div class="col-md-3"><div class="dr-field-group"><span class="dr-label">Dedication Date</span><span class="dr-value">{% if item.dedication_date %}{{ item.dedication_date|date:'M d, Y' }}{% if item.available_slot.time %} at {{ item.available_slot.time|time:'H:i' }}{% endif %}{% else %}Not set{% endif %}</span></div></div>
-      <div class="col-md-3"><div class="dr-field-group"><span class="dr-label">Officiant</span><span class="dr-value">{{ item.officiant_display|default:'Not assigned' }}</span></div></div>
+      <div class="col-md-3"><div class="dr-field-group"><span class="dr-label">Officiant</span><span class="dr-value">{{ item.officiant_display|default:'Not assigned' }}{% if item.officiant_obj_id and item.awaiting_officiant_reply %} <span class="pg-status-badge pg-status-pending" style="font-size:0.7rem;">Awaiting reply</span>{% elif item.officiant_obj_id and item.officiant_confirmed_at %} <span class="pg-status-badge pg-status-approved" style="font-size:0.7rem;" title="Accepted {{ item.officiant_confirmed_at|date:'d M Y H:i' }}">Accepted</span>{% endif %}</span>{% if item.held_confirmed_at %}<div style="font-size:0.8rem;color:#15803d;margin-top:0.2rem;">Pastor confirmed it took place on {{ item.held_confirmed_at|date:'d M Y' }}{% if item.held_note %}: “{{ item.held_note }}”{% endif %}</div>{% endif %}</div></div>
       <div class="col-md-3"><div class="dr-field-group"><span class="dr-label">Register No.</span><span class="dr-value">{{ item.register_number|default:'Assigned when completed' }}</span></div></div>
       <div class="col-md-4"><div class="dr-field-group"><span class="dr-label">Scripture</span><span class="dr-value">{{ item.scripture_reference|default:'-' }}</span></div></div>
       <div class="col-md-8"><div class="dr-field-group"><span class="dr-label">Verse</span><span class="dr-value" style="font-style:italic;">{{ item.scripture_text|default:'-' }}</span></div></div>
@@ -413,7 +413,8 @@
   <!-- Certificate Section -->
   <div class="dr-card-sm mb-3">
     <div class="dr-section-title">Certificate</div>
-    {% if item.status == 'Completed' %}
+    {% if item.status != 'Rejected' and item.status != 'Cancelled' %}
+    {% include 'partials/certificate_gaps.html' %}
     <div class="d-flex gap-3 flex-wrap align-items-end">
       <form method="post" action="{% url 'admin_generate_dedication_certificate' item.id %}" style="display:inline;">
         {% csrf_token %}
@@ -429,7 +430,7 @@
     </div>
     {% else %}
     <div class="d-flex gap-3 flex-wrap align-items-center">
-      <span style="color:#718096;font-size:0.88rem;">The certificate can be issued once the dedication is marked completed.</span>
+      <span style="color:#718096;font-size:0.88rem;">No certificate can be issued for a {{ item.status|lower }} dedication.</span>
       <form method="post" action="{% url 'admin_preview_dedication_certificate' item.id %}" target="_blank" style="display:inline;">
         {% csrf_token %}
         <button class="dr-btn-outline" type="submit">Preview</button>

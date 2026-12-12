@@ -1,0 +1,91 @@
+"""
+One phone number and one email address belong to one person in the whole system.
+
+A phone number or email is "in use" when any person record, login account or officiant already holds it,
+other than the one being saved. A person, their member login and their pastor profile count as one owner,
+so a member's login may carry the same email as their person record.
+Phone numbers are compared by their digits, so 0788 123 456, +250788123456 and 250788123456 are the same number.
+Emergency contact phones are not covered: one parent may be the emergency contact of several people.
+"""
+import re
+
+from django.contrib.auth.models import User
+
+from base.models import MemberAccount, Officiant, Person
+
+PHONE_IN_USE = "This phone number is already used by someone else in the system."
+EMAIL_IN_USE = "This email address is already used by someone else in the system."
+
+
+def phone_key(value):
+	"""The comparable form of a phone number: its digits, without the Rwandan country code or leading 0."""
+	digits = re.sub(r"\D", "", value or "")
+	if len(digits) == 12 and digits.startswith("250"):
+		return digits[3:]
+	if len(digits) == 10 and digits.startswith("0"):
+		return digits[1:]
+	return digits
+
+
+class Owner:
+	"""The records that make up one owner: a person, their login and their officiant profile."""
+
+	def __init__(self, person=None, user=None, officiant=None):
+		self.persons = {person.pk} if person is not None and person.pk else set()
+		self.users = {user.pk} if user is not None and user.pk else set()
+		self.officiants = {officiant.pk} if officiant is not None and officiant.pk else set()
+		for _ in range(2):  # follow the links both ways: person <-> login <-> officiant
+			if self.persons:
+				self.users |= set(MemberAccount.objects.filter(person_id__in=self.persons).values_list("user_id", flat=True))
+			if self.officiants:
+				self.users |= set(
+					Officiant.objects.filter(id__in=self.officiants, user__isnull=False).values_list("user_id", flat=True)
+				)
+			if self.users:
+				self.persons |= set(MemberAccount.objects.filter(user_id__in=self.users).values_list("person_id", flat=True))
+				self.officiants |= set(Officiant.objects.filter(user_id__in=self.users).values_list("id", flat=True))
+
+
+def _owner(owner, person, user, officiant):
+	return owner if owner is not None else Owner(person=person, user=user, officiant=officiant)
+
+
+def phone_in_use(phone, person=None, user=None, officiant=None, owner=None):
+	key = phone_key(phone)
+	if not key:
+		return False
+	owner = _owner(owner, person, user, officiant)
+	people = Person.objects.exclude(phone="").exclude(id__in=owner.persons).values_list("phone", flat=True)
+	officiants = Officiant.objects.exclude(phone="").exclude(id__in=owner.officiants).values_list("phone", flat=True)
+	return any(phone_key(value) == key for value in (*people, *officiants))
+
+
+def email_in_use(email, person=None, user=None, officiant=None, owner=None):
+	email = (email or "").strip()
+	if not email:
+		return False
+	owner = _owner(owner, person, user, officiant)
+	return (
+		Person.objects.filter(email__iexact=email).exclude(id__in=owner.persons).exists()
+		or User.objects.filter(email__iexact=email).exclude(id__in=owner.users).exists()
+	)
+
+
+def contact_errors(phone=None, email=None, person=None, user=None, officiant=None):
+	"""{"phone": message, "email": message} for whichever of the two is already in use."""
+	owner = Owner(person=person, user=user, officiant=officiant)
+	errors = {}
+	if phone and phone_in_use(phone, owner=owner):
+		errors["phone"] = PHONE_IN_USE
+	if email and email_in_use(email, owner=owner):
+		errors["email"] = EMAIL_IN_USE
+	return errors
+
+
+def contact_error(phone=None, email=None, person=None, user=None, officiant=None, label=""):
+	"""One message for a form that reports a single error, e.g. "The bride's phone number is already used ..."."""
+	errors = contact_errors(phone=phone, email=email, person=person, user=user, officiant=officiant)
+	message = errors.get("phone") or errors.get("email")
+	if message and label:
+		message = message.replace("This ", f"{label} ", 1)
+	return message

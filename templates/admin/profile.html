@@ -361,7 +361,7 @@
             <div class="col-lg-8">
               <div class="row g-3">
                 <div class="col-md-6"><label class="pr-label">Username</label><input type="text" name="username" class="pr-input" value="{{ user.username }}" required></div>
-                <div class="col-md-6"><label class="pr-label">Email</label><input type="email" name="email" class="pr-input" value="{{ user.email|default:'' }}"></div>
+                <div class="col-md-6"><label class="pr-label">Email</label><input type="email" name="email" class="pr-input" value="{{ user.email|default:'' }}" data-contact-owner="me"></div>
                 <div class="col-md-6"><label class="pr-label">First Name</label><input type="text" name="first_name" class="pr-input" value="{{ user.first_name|default:'' }}"></div>
                 <div class="col-md-6"><label class="pr-label">Last Name</label><input type="text" name="last_name" class="pr-input" value="{{ user.last_name|default:'' }}"></div>
               </div>

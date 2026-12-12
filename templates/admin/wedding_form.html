@@ -280,7 +280,7 @@
             <div class="row g-2 mb-3">
               <div class="col-md-6"><label class="wf-label">First Name</label><input name="groom_first_name" class="wf-input"></div>
               <div class="col-md-6"><label class="wf-label">Last Name</label><input name="groom_last_name" class="wf-input"></div>
-              <div class="col-md-6"><label class="wf-label">Gender</label><select name="groom_gender" class="wf-select"><option value="">Select</option><option value="Male">Male</option><option value="Female">Female</option><option value="Other">Other</option></select></div>
+              <div class="col-md-6"><label class="wf-label">Gender</label><select name="groom_gender" class="wf-select"><option value="Male" selected>Male</option></select></div>
               <div class="col-md-6"><label class="wf-label">Date of Birth</label><input type="date" name="groom_date_of_birth" class="wf-input"></div>
               <div class="col-md-6"><label class="wf-label">Phone</label><input name="groom_phone" class="wf-input"></div>
               <div class="col-md-6"><label class="wf-label">Email</label><input type="email" name="groom_email" class="wf-input"></div>
@@ -295,8 +295,8 @@
           </div>
 
           <div>
-            <label class="wf-label">Groom Health Document</label>
-            <input type="file" name="groom_health_document" class="wf-input" accept=".pdf,image/png,image/jpeg" {% if not is_edit %}required{% endif %}>
+            <label class="wf-label">Groom Health Document <span style="font-weight:400;color:#718096;">(optional, can be added later)</span></label>
+            <input type="file" name="groom_health_document" class="wf-input" accept=".pdf,image/png,image/jpeg">
             <div class="wf-form-text">{% if is_edit %}Leave empty to keep current document. {% endif %}Accepted: PDF, PNG, JPG (max 5MB).</div>
             {% if is_edit and wedding.groom_health_document %}
             <div class="mt-1"><a href="{{ wedding.groom_health_document.url }}" target="_blank" style="font-size:0.85rem;color:#667eea;">View current document</a></div>
@@ -350,7 +350,7 @@
             <div class="row g-2 mb-3">
               <div class="col-md-6"><label class="wf-label">First Name</label><input name="bride_first_name" class="wf-input"></div>
               <div class="col-md-6"><label class="wf-label">Last Name</label><input name="bride_last_name" class="wf-input"></div>
-              <div class="col-md-6"><label class="wf-label">Gender</label><select name="bride_gender" class="wf-select"><option value="">Select</option><option value="Female">Female</option><option value="Male">Male</option><option value="Other">Other</option></select></div>
+              <div class="col-md-6"><label class="wf-label">Gender</label><select name="bride_gender" class="wf-select"><option value="Female" selected>Female</option></select></div>
               <div class="col-md-6"><label class="wf-label">Date of Birth</label><input type="date" name="bride_date_of_birth" class="wf-input"></div>
               <div class="col-md-6"><label class="wf-label">Phone</label><input name="bride_phone" class="wf-input"></div>
               <div class="col-md-6"><label class="wf-label">Email</label><input type="email" name="bride_email" class="wf-input"></div>
@@ -365,8 +365,8 @@
           </div>
 
           <div>
-            <label class="wf-label">Bride Health Document</label>
-            <input type="file" name="bride_health_document" class="wf-input" accept=".pdf,image/png,image/jpeg" {% if not is_edit %}required{% endif %}>
+            <label class="wf-label">Bride Health Document <span style="font-weight:400;color:#718096;">(optional, can be added later)</span></label>
+            <input type="file" name="bride_health_document" class="wf-input" accept=".pdf,image/png,image/jpeg">
             <div class="wf-form-text">{% if is_edit %}Leave empty to keep current document. {% endif %}Accepted: PDF, PNG, JPG (max 5MB).</div>
             {% if is_edit and wedding.bride_health_document %}
             <div class="mt-1"><a href="{{ wedding.bride_health_document.url }}" target="_blank" style="font-size:0.85rem;color:#667eea;">View current document</a></div>

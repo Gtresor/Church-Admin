@@ -3,6 +3,7 @@ from django.urls import path
 from . import views, views_pastor, views_system
 
 urlpatterns = [
+    path("contacts/check/", views.contact_check, name="contact_check"),
     path("", views.home, name="home"),
     path("login/", views.login_view, name="login"),
     path("register/member/", views.member_register_view, name="member_register"),
@@ -117,12 +118,14 @@ urlpatterns = [
     path("portal/pastor/", views_pastor.pastor_dashboard, name="pastor_dashboard"),
     path("portal/pastor/schedule/", views_pastor.pastor_schedule, name="pastor_schedule"),
     path("portal/pastor/day/<str:day>/", views_pastor.pastor_day_sheet, name="pastor_day_sheet"),
+    path("portal/pastor/accept/<str:kind>/<uuid:pk>/", views_pastor.pastor_accept, name="pastor_accept"),
+    path("portal/pastor/held/<str:kind>/<uuid:pk>/", views_pastor.pastor_mark_held, name="pastor_mark_held"),
     path("portal/pastor/decline/<str:kind>/<uuid:pk>/", views_pastor.pastor_decline, name="pastor_decline"),
     path("portal/pastor/availability/", views_pastor.pastor_availability, name="pastor_availability"),
     path("portal/pastor/availability/<uuid:period_id>/remove/", views_pastor.pastor_availability_delete, name="pastor_availability_delete"),
-    path("portal/pastor/tasks/", views_pastor.pastor_tasks, name="pastor_tasks"),
     path("portal/pastor/counselling/", views_pastor.pastor_counselling, name="pastor_counselling"),
     path("portal/pastor/counselling/<uuid:wedding_id>/", views_pastor.pastor_counselling_couple, name="pastor_counselling_couple"),
+    path("portal/pastor/counselling/session/<uuid:session_id>/", views_pastor.pastor_counselling_session, name="pastor_counselling_session"),
     path("portal/pastor/notifications/", views_pastor.pastor_notifications, name="pastor_notifications"),
     path("portal/pastor/notifications/read/", views_pastor.pastor_mark_notifications_read, name="pastor_mark_notifications_read"),
     path("portal/pastor/account/", views_pastor.pastor_account, name="pastor_account"),

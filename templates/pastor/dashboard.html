@@ -6,7 +6,7 @@
 <div class="pg-card mb-3 pg-notice-info">
   <h4 class="mb-0" style="color:#1a202c;font-weight:700;">Welcome, {{ officiant }}</h4>
   <div class="pg-gradient-accent"></div>
-  <p class="mb-0 mt-1" style="color:#718096;font-size:0.9rem;">Your services, counselling and availability.</p>
+  <p class="mb-0 mt-1" style="color:#718096;font-size:0.9rem;"></p>
 </div>
 
 {% if alerts %}
@@ -22,17 +22,21 @@
   <div class="col-md-3"><div class="pg-card h-100"><div class="pg-label">Next 30 days</div>
     {% for label, count in month_counts.items %}<div style="font-size:0.9rem;">{{ label }}: <strong>{{ count }}</strong></div>{% empty %}<div style="color:#a0aec0;">Nothing booked</div>{% endfor %}
   </div></div>
-  <div class="col-md-3"><div class="pg-card h-100"><div class="pg-label">Baptism preparation</div>
-    <div style="font-size:1.4rem;font-weight:700;">{{ pending_preparation }}</div>
-    <a href="{% url 'pastor_tasks' %}" style="font-size:0.85rem;">candidates waiting</a>
-  </div></div>
-  <div class="col-md-6"><div class="pg-card h-100"><div class="pg-label">Availability</div>
+  <div class="col-md-9"><div class="pg-card h-100"><div class="pg-label">Availability</div>
     {% if next_away %}
-      <div style="font-size:0.9rem;">Away {{ next_away.start_date|date:"d M" }} – {{ next_away.end_date|date:"d M Y" }}{% if next_away.reason %} ({{ next_away.reason }}){% endif %}</div>
+      <div style="font-size:0.9rem;">Away {% if next_away.end_date != next_away.start_date %}{{ next_away.start_date|date:"d M" }} – {% endif %}{{ next_away.end_date|date:"d M Y" }}{% if next_away.reason %} (Reason: {{ next_away.reason }}){% endif %}</div>
     {% else %}<div style="font-size:0.9rem;color:#718096;">No away dates set.</div>{% endif %}
     <a href="{% url 'pastor_availability' %}" style="font-size:0.85rem;">Manage availability</a>
   </div></div>
 </div>
+
+{% if to_confirm %}
+<div class="pg-card mb-3" style="border-left:4px solid #667eea;">
+  <div class="pg-section-title">Confirm services that took place</div>
+  <p style="font-size:0.85rem;color:#718096;">After you confirm, the church office records each one in the register.</p>
+  {% include 'pastor/_items.html' with items=to_confirm show_date=True %}
+</div>
+{% endif %}
 
 <div class="pg-card mb-3">
   <div class="pg-section-title">Today</div>
@@ -45,4 +49,5 @@
 
 </div>
 {% include 'pastor/_decline_modal.html' %}
+{% include 'pastor/_held_modal.html' %}
 {% endblock %}

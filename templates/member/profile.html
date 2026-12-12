@@ -131,7 +131,7 @@
             </div>
             <div class="col-md-6">
               <label class="pr-label">Email</label>
-              <input type="email" name="email" class="pr-input" value="{{ user.email|default:'' }}">
+              <input type="email" name="email" class="pr-input" value="{{ user.email|default:'' }}" data-contact-owner="me">
             </div>
           </div>
         </div>
@@ -231,11 +231,11 @@
               <div class="row g-3">
                 <div class="col-md-6">
                   <label class="pr-label">Phone</label>
-                  <input type="text" name="phone" class="pr-input" value="{{ person.phone|default:'' }}">
+                  <input type="text" name="phone" class="pr-input" value="{{ person.phone|default:'' }}" data-contact-owner="me">
                 </div>
                 <div class="col-md-6">
                   <label class="pr-label">Email</label>
-                  <input type="email" name="email" class="pr-input" value="{{ person.email|default:'' }}">
+                  <input type="email" name="email" class="pr-input" value="{{ person.email|default:'' }}" data-contact-owner="me">
                 </div>
                 <div class="col-12">
                   <label class="pr-label">Address</label>

@@ -13,7 +13,7 @@
     <tbody>
       {% for row in rows %}
       <tr>
-        <td><strong>{{ row.wedding.groom }} &amp; {{ row.wedding.bride }}</strong></td>
+        <td><a href="#" data-bs-toggle="modal" data-bs-target="#couple-{{ row.wedding.id }}" style="font-weight:700;color:#667eea;" title="See their details">{{ row.wedding.groom }} &amp; {{ row.wedding.bride }}</a></td>
         <td>{{ row.wedding.wedding_date|date:"d M Y"|default:"Date not set" }}</td>
         <td>{{ row.held }}</td>
         <td>{% if row.next %}{{ row.next.date|date:"d M" }}{% if row.next.time %} {{ row.next.time|time:"H:i" }}{% endif %}{% else %}-{% endif %}</td>
@@ -28,4 +28,7 @@
   {% endif %}
 </div>
 </div>
+{% for row in rows %}
+  {% include 'pastor/_couple_modal.html' with wedding=row.wedding couple=row.couple %}
+{% endfor %}
 {% endblock %}

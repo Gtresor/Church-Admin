@@ -389,9 +389,6 @@ def _officiant(obj):
 			f"Led {sessions} counselling session{'s' if sessions != 1 else ''}. The record of who counselled each couple must stay.",
 			override="The sessions stay with their dates and attendance, without the pastor's name.",
 		))
-	preparing = obj.preparation_baptisms.filter(status=SacramentStatus.PENDING, preparation_completed=False).count()
-	if preparing:
-		report.changed.append(f"{preparing} baptism candidate(s) they were preparing will need a new preparing pastor")
 	counselling = obj.counselling_weddings.filter(status__in=[SacramentStatus.APPROVED, SacramentStatus.SCHEDULED]).count()
 	if counselling:
 		report.changed.append(f"{counselling} open wedding(s) will need a new counselling pastor")

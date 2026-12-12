@@ -102,7 +102,7 @@
         <div class="row g-2">
           <div class="col-md-4"><label class="pg-label">First Name</label><input name="partner_first_name" class="pg-input"></div>
           <div class="col-md-4"><label class="pg-label">Last Name</label><input name="partner_last_name" class="pg-input"></div>
-          <div class="col-md-4"><label class="pg-label">Gender</label><select name="partner_gender" class="pg-select"><option value="">Select</option><option value="Male">Male</option><option value="Female">Female</option><option value="Other">Other</option></select></div>
+          <div class="col-md-4"><label class="pg-label">Gender</label><select name="partner_gender" id="partner_gender" class="pg-select"><option value="Female">Female</option></select></div>
           <div class="col-md-4"><label class="pg-label">Date of Birth</label><input type="date" name="partner_date_of_birth" class="pg-input"></div>
           <div class="col-md-4"><label class="pg-label">Phone</label><input name="partner_phone" class="pg-input"></div>
           <div class="col-md-4"><label class="pg-label">Email</label><input type="email" name="partner_email" class="pg-input"></div>
@@ -150,6 +150,12 @@ function toggleNonMemberSection() {
 }
 
 function updatePartnerRoleLabels() {
+  // The partner of a groom is the bride (Female) and the partner of a bride is the groom (Male).
+  const partnerGender = document.getElementById('partner_gender');
+  if (partnerGender) {
+    const g = ownerRole.value === 'bride' ? 'Male' : 'Female';
+    partnerGender.innerHTML = '<option value="' + g + '">' + g + '</option>';
+  }
   if (ownerRole.value === 'groom') {
     partnerMemberLabel.textContent = 'Select Bride (Church Member, Optional)';
     partnerMemberSearch.placeholder = 'Search bride by name';

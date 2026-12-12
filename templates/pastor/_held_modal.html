@@ -1,0 +1,26 @@
+<div class="modal fade" id="heldModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <form method="post" id="heldForm">
+        {% csrf_token %}
+        <div class="modal-header"><h5 class="modal-title">Confirm <span id="heldTitle"></span> took place</h5></div>
+        <div class="modal-body">
+          <p style="font-size:0.88rem;color:#4a5568;">The church office will then record it in the register and issue the certificate.</p>
+          <label class="pg-label">Note (optional)</label>
+          <textarea name="note" class="pg-input" rows="3" maxlength="1000" placeholder="e.g. 3 witnesses present, held at the main sanctuary"></textarea>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="pg-btn-outline" data-bs-dismiss="modal">Not yet</button>
+          <button type="submit" class="pg-btn-primary">Confirm it took place</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+<script>
+document.getElementById('heldModal')?.addEventListener('show.bs.modal', (e) => {
+  const btn = e.relatedTarget;
+  document.getElementById('heldForm').action = btn.dataset.heldUrl;
+  document.getElementById('heldTitle').textContent = btn.dataset.title.toLowerCase();
+});
+</script>

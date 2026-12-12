@@ -182,7 +182,7 @@ class Wedding {
     +witnesses: str
     +counselling_completed: bool
     +civil_marriage_date: date
-    +civil_marriage_number: str
+    +civil_marriage_certificate: file
     +register_number: str
     +status: str
     +marriage_resolution: str

@@ -1,0 +1,9 @@
+{% if certificate_gaps %}
+<div style="background:#fffbeb;border-left:3px solid #f59e0b;border-radius:0.5rem;padding:0.65rem 0.85rem;margin-bottom:0.85rem;">
+  <p style="color:#92400e;font-size:0.82rem;font-weight:600;margin:0 0 0.3rem;">The certificate can be printed now, but this record is not complete yet:</p>
+  <ul style="color:#92400e;font-size:0.82rem;margin:0;padding-left:1.1rem;">
+    {% for gap in certificate_gaps %}<li>{{ gap }}</li>{% endfor %}
+  </ul>
+  <p style="color:#92400e;font-size:0.78rem;margin:0.3rem 0 0;">Regenerate it once these are done so it carries the final details.</p>
+</div>
+{% endif %}

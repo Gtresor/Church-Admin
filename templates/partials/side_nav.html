@@ -51,7 +51,6 @@
         <a href="{% url 'pastor_dashboard' %}" class="list-group-item list-group-item-action side-link {% if current_url == 'pastor_dashboard' %}active{% endif %}">Dashboard</a>
         <a href="{% url 'pastor_schedule' %}" class="list-group-item list-group-item-action side-link {% if current_url == 'pastor_schedule' or current_url == 'pastor_day_sheet' %}active{% endif %}">My Schedule</a>
         <a href="{% url 'pastor_counselling' %}" class="list-group-item list-group-item-action side-link {% if current_url == 'pastor_counselling' or current_url == 'pastor_counselling_couple' %}active{% endif %}">Counselling</a>
-        <a href="{% url 'pastor_tasks' %}" class="list-group-item list-group-item-action side-link {% if current_url == 'pastor_tasks' %}active{% endif %}">Baptism Preparation</a>
         <a href="{% url 'pastor_availability' %}" class="list-group-item list-group-item-action side-link {% if current_url == 'pastor_availability' %}active{% endif %}">Availability</a>
         <a href="{% url 'pastor_notifications' %}" class="list-group-item list-group-item-action side-link d-flex justify-content-between align-items-center {% if current_url == 'pastor_notifications' %}active{% endif %}">
           <span>Notifications</span>{% if member_notif_unread_count %}<span class="badge rounded-pill bg-primary">{{ member_notif_unread_count }}</span>{% endif %}

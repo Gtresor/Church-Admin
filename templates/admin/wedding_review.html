@@ -440,11 +440,11 @@
           <div class="col-sm-4"><div class="wr-field-group"><span class="wr-label">Date</span>
             <span class="wr-value" style="font-size:1.05rem;">{{ item.wedding_date|date:'M d, Y'|default:'Not set' }}{% if item.wedding_time %} &middot; {{ item.wedding_time|time:'H:i' }}{% endif %}</span></div></div>
           <div class="col-sm-4"><div class="wr-field-group"><span class="wr-label">Officiant</span>
-            <span class="wr-value">{{ item.officiant_display|default:'Not assigned' }}</span></div></div>
+            <span class="wr-value">{{ item.officiant_display|default:'Not assigned' }}{% if item.officiant_obj_id and item.awaiting_officiant_reply %} <span class="pg-status-badge pg-status-pending" style="font-size:0.7rem;">Awaiting reply</span>{% elif item.officiant_obj_id and item.officiant_confirmed_at %} <span class="pg-status-badge pg-status-approved" style="font-size:0.7rem;" title="Accepted {{ item.officiant_confirmed_at|date:'d M Y H:i' }}">Accepted</span>{% endif %}</span>{% if item.held_confirmed_at %}<div style="font-size:0.8rem;color:#15803d;margin-top:0.2rem;">Pastor confirmed it took place on {{ item.held_confirmed_at|date:'d M Y' }}{% if item.held_note %}: “{{ item.held_note }}”{% endif %}</div>{% endif %}</div></div>
           <div class="col-sm-4"><div class="wr-field-group"><span class="wr-label">Register No.</span>
             <span class="wr-value">{{ item.register_number|default:'Assigned when married' }}</span></div></div>
           <div class="col-sm-4"><div class="wr-field-group"><span class="wr-label">Civil Marriage</span>
-            <span class="wr-value">{% if item.civil_marriage_recorded %}{{ item.civil_marriage_date|date:'M d, Y' }} &middot; No. {{ item.civil_marriage_number }}{% else %}Not recorded{% endif %}</span></div></div>
+            <span class="wr-value">{% if item.civil_marriage_recorded %}{{ item.civil_marriage_date|date:'M d, Y' }} &middot; <a href="{{ item.civil_marriage_certificate.url }}" target="_blank">View certificate</a>{% elif item.civil_marriage_date %}{{ item.civil_marriage_date|date:'M d, Y' }} &middot; Certificate not uploaded{% elif item.civil_marriage_certificate %}Certificate uploaded &middot; date not set{% else %}Not recorded{% endif %}</span></div></div>
           <div class="col-sm-4"><div class="wr-field-group"><span class="wr-label">Counselling</span>
             <span class="wr-value">{% if item.counselling_completed %}Signed off{% else %}Not signed off{% endif %}</span></div></div>
           <div class="col-sm-4"><div class="wr-field-group"><span class="wr-label">Witnesses</span>
@@ -492,7 +492,7 @@
   <!-- Editable details -->
   <div class="wr-card mb-3">
     <div class="wr-section-title">Edit Wedding Details</div>
-    <form method="post">
+    <form method="post" enctype="multipart/form-data">
       {% csrf_token %}
       <input type="hidden" name="action" value="update_details">
       <div class="row g-3">
@@ -501,8 +501,9 @@
           <input id="civilDate" type="date" name="civil_marriage_date" class="wr-input" value="{{ item.civil_marriage_date|date:'Y-m-d' }}">
         </div>
         <div class="col-md-4">
-          <label class="wr-label" for="civilNumber">Civil marriage certificate no.</label>
-          <input id="civilNumber" type="text" name="civil_marriage_number" class="wr-input" maxlength="60" value="{{ item.civil_marriage_number }}">
+          <label class="wr-label" for="civilCertificate">Civil marriage certificate (PDF, PNG or JPG)</label>
+          <input id="civilCertificate" type="file" name="civil_marriage_certificate" class="wr-input" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg">
+          {% if item.civil_marriage_certificate %}<div style="font-size:0.8rem;margin-top:0.25rem;"><a href="{{ item.civil_marriage_certificate.url }}" target="_blank">View uploaded certificate</a> &middot; choose a file only to replace it</div>{% endif %}
         </div>
         <div class="col-12">
           <label class="wr-label" for="witnesses">Witnesses (one per line)</label>
@@ -583,10 +584,11 @@
   {% endif %}
 
   <!-- Certificate Section -->
-  {% if item.status == 'Married' %}
+  {% if item.status != 'Cancelled' and item.marriage_resolution != 'Annulled' %}
   <div class="wr-card-sm">
     <div class="wr-section-title">Certificate</div>
     <p style="color:#718096;font-size:0.85rem;margin-bottom:0.75rem;">Generate, preview, or download the marriage certificate.</p>
+    {% include 'partials/certificate_gaps.html' %}
     {% if not item.couple_photo %}
     <div style="background:#fffbeb;border-left:3px solid #f59e0b;border-radius:0.5rem;padding:0.65rem 0.85rem;margin-bottom:0.85rem;">
       <p style="color:#92400e;font-size:0.82rem;font-weight:600;margin:0;">No couple photo: the circular frame on the certificate will be blank. Upload a photo above first.</p>

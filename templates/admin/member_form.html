@@ -37,8 +37,8 @@
         </div>
         {% endwith %}
         <div class="col-md-4"><label class="pg-label">Date of Birth</label><input type="date" name="date_of_birth" class="pg-input" value="{% if form_data.date_of_birth %}{{ form_data.date_of_birth }}{% else %}{{ person.date_of_birth|date:'Y-m-d' }}{% endif %}" required></div>
-        <div class="col-md-4"><label class="pg-label">Phone</label><input name="phone" class="pg-input" value="{{ form_data.phone|default:person.phone|default:'' }}"></div>
-        <div class="col-md-4"><label class="pg-label">Email</label><input type="email" name="email" class="pg-input" value="{{ form_data.email|default:person.email|default:'' }}"></div>
+        <div class="col-md-4"><label class="pg-label">Phone</label><input name="phone" class="pg-input" value="{{ form_data.phone|default:person.phone|default:'' }}"{% if is_edit %} data-contact-owner="person:{{ person.id }}"{% endif %}></div>
+        <div class="col-md-4"><label class="pg-label">Email</label><input type="email" name="email" class="pg-input" value="{{ form_data.email|default:person.email|default:'' }}"{% if is_edit %} data-contact-owner="person:{{ person.id }}"{% endif %}></div>
         <div class="col-md-12"><label class="pg-label">Address</label><input name="address" class="pg-input" value="{{ form_data.address|default:person.address|default:'' }}"></div>
       </div>
     </div>

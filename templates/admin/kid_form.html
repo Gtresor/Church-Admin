@@ -28,8 +28,8 @@
         </select>
       </div>
       <div class="col-md-4"><label class="pg-label">Date of Birth</label><input type="date" name="date_of_birth" class="pg-input" value="{{ person.date_of_birth|date:'Y-m-d' }}" required></div>
-      <div class="col-md-4"><label class="pg-label">Phone (Optional)</label><input name="phone" class="pg-input" value="{{ person.phone|default:'' }}"></div>
-      <div class="col-md-6"><label class="pg-label">Email (Optional)</label><input type="email" name="email" class="pg-input" value="{{ person.email|default:'' }}"></div>
+      <div class="col-md-4"><label class="pg-label">Phone (Optional)</label><input name="phone" class="pg-input" value="{{ person.phone|default:'' }}"{% if person %} data-contact-owner="person:{{ person.id }}"{% endif %}></div>
+      <div class="col-md-6"><label class="pg-label">Email (Optional)</label><input type="email" name="email" class="pg-input" value="{{ person.email|default:'' }}"{% if person %} data-contact-owner="person:{{ person.id }}"{% endif %}></div>
       <div class="col-md-6"><label class="pg-label">Address (Optional)</label><input name="address" class="pg-input" value="{{ person.address|default:'' }}"></div>
       {% if person %}
       <div class="col-12">

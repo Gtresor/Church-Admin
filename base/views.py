@@ -1,3 +1,4 @@
+import uuid
 import calendar
 import csv
 import json
@@ -26,6 +27,8 @@ from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 
 from . import notifications
+from .services.contacts import contact_error as _contact_taken
+from .services.contacts import contact_errors, email_in_use, phone_key
 from .services import deletion
 from ._log import log, notify_member, notify_officiant
 from .decorators import member_required, staff_required
@@ -45,7 +48,7 @@ from .services.certificates import (
 	render_wedding_preview_pdf,
 )
 from .services.ai_reports import CHAT_EXAMPLES, answer_system_chat, generate_ai_report
-from .services.officiants import assignments_for, check_officiant, needs_officiant
+from .services.officiants import assignments_for, awaiting_reply, check_officiant, needs_officiant, ready_to_record
 from .decorators import pastor_officiant
 
 
@@ -138,17 +141,12 @@ def _username_taken(username, exclude_user=None):
 	return users.exists()
 
 
-def _email_taken(email, exclude_user=None):
-	"""No two logins may share an email address (ignoring case). Blank emails are allowed."""
-	if not email:
-		return False
-	users = User.objects.filter(email__iexact=email)
-	if exclude_user is not None:
-		users = users.exclude(pk=exclude_user.pk)
-	return users.exists()
+def _email_taken(email, exclude_user=None, person=None, officiant=None):
+	"""An email belongs to one owner in the whole system (ignoring case). Blank emails are allowed."""
+	return email_in_use(email, person=person, user=exclude_user, officiant=officiant)
 
 
-def _login_identity_error(username, email, exclude_user=None, email_required=False):
+def _login_identity_error(username, email, exclude_user=None, email_required=False, person=None, officiant=None):
 	"""One check for every place a login is created or renamed. Returns an error message or None."""
 	if username is not None and _username_taken(username, exclude_user):
 		return "That username is already taken."
@@ -157,8 +155,8 @@ def _login_identity_error(username, email, exclude_user=None, email_required=Fal
 	email_error = _validate_email_value(email)
 	if email_error:
 		return email_error
-	if _email_taken(email, exclude_user):
-		return "That email address is already used by another account."
+	if _email_taken(email, exclude_user, person=person, officiant=officiant):
+		return "That email address is already used by someone else in the system."
 	return None
 
 
@@ -203,8 +201,13 @@ def _member_form_data_from_post(post_data):
 
 
 def _validate_health_document(uploaded_file, role_label):
+	return _validate_document(uploaded_file, f"{role_label} health document")
+
+
+def _validate_document(uploaded_file, label):
+	"""A PDF, PNG or JPG of at most 5MB."""
 	if not uploaded_file:
-		return f"{role_label} health document is required."
+		return f"{label} is required."
 	allowed_types = {
 		"application/pdf",
 		"image/png",
@@ -213,9 +216,9 @@ def _validate_health_document(uploaded_file, role_label):
 	}
 	content_type = getattr(uploaded_file, "content_type", "")
 	if content_type not in allowed_types:
-		return f"{role_label} health document must be PDF, PNG, or JPG."
+		return f"{label} must be PDF, PNG, or JPG."
 	if uploaded_file.size > 5 * 1024 * 1024:
-		return f"{role_label} health document must be 5MB or smaller."
+		return f"{label} must be 5MB or smaller."
 	return None
 
 
@@ -390,7 +393,7 @@ def member_register_view(request):
 		if hasattr(person, "member_account"):
 			messages.error(request, "A login account already exists for this member. Please sign in.")
 			return redirect("login")
-		if _email_taken(email or person.email):
+		if _email_taken(email or person.email, person=person):
 			messages.error(request, "That email address is already used by another account. Contact the church office.")
 			return render(request, "auth/member_register.html", {"form_data": request.POST})
 
@@ -627,10 +630,6 @@ def admin_user_create(request):
 		return fail("Username and a temporary password are required.")
 	if password != request.POST.get("confirm_password", ""):
 		return fail("The two passwords do not match.")
-	identity_error = _login_identity_error(username, email, email_required=kind == "pastor")
-	if identity_error:
-		return fail(identity_error)
-
 	person = officiant = None
 	if kind == "member":
 		person = _pick_by_id(request.POST.get("person_id", ""), members)
@@ -647,6 +646,10 @@ def admin_user_create(request):
 		last_name = request.POST.get("last_name", "").strip()
 		if not first_name:
 			return fail("Enter the staff member's first name.")
+	identity_error = _login_identity_error(username, email, email_required=kind == "pastor", person=person,
+										   officiant=officiant)
+	if identity_error:
+		return fail(identity_error)
 
 	user = User(username=username, email=email, first_name=first_name[:150], last_name=last_name[:150])
 	if kind == "staff":
@@ -924,7 +927,7 @@ def admin_user_edit(request, user_id):
 			address = request.POST.get("address", "").strip()
 			email_error = _login_identity_error(None, email, exclude_user=target_user,
 												email_required=_is_pastor_login(target_user))
-			phone_error = _validate_phone(phone)
+			phone_error = _validate_phone(phone) or _contact_taken(phone=phone, user=target_user)
 			if email_error or phone_error:
 				messages.error(request, email_error or phone_error)
 				return redirect("admin_user_edit", user_id=target_user.id)
@@ -1009,6 +1012,8 @@ class AdminDashboardView(TemplateView):
 		month_start = today.replace(day=1)
 
 		context["needs_officiant"] = needs_officiant()
+		context["awaiting_reply"] = awaiting_reply()
+		context["ready_to_record"] = ready_to_record()
 
 		# ── Stat cards ────────────────────────────────────────────────────────
 		context["total_members"] = Person.objects.filter(is_member=True).count()
@@ -1237,6 +1242,7 @@ def visitor_register(request):
             errors.append("Last name is required.")
         if not phone:
             errors.append("Phone number is required.")
+        errors.extend(contact_errors(phone=phone, email=email).values())
 
         dob = None
         if dob_raw:
@@ -1294,9 +1300,9 @@ def visitor_convert_to_member(request, person_id):
         username = f"{base_username}{counter}"
         counter += 1
     temp_password = User.objects.make_random_password(length=12)
-    login_email = "" if _email_taken(person.email) else (person.email or "")
+    login_email = "" if _email_taken(person.email, person=person) else (person.email or "")
     if person.email and not login_email:
-        messages.warning(request, f"{person.email} is already used by another account, so this login was created without an email.")
+        messages.warning(request, f"{person.email} is already used by someone else in the system, so this login was created without an email.")
     user = User.objects.create_user(
         username=username,
         password=temp_password,
@@ -1354,8 +1360,8 @@ def kid_create(request):
 		phone = request.POST.get("phone", "").strip()
 		email = request.POST.get("email", "").strip()
 		address = request.POST.get("address", "").strip()
-		email_error = _validate_email_value(email)
-		phone_error = _validate_phone(phone)
+		email_error = _validate_email_value(email) or _contact_taken(email=email)
+		phone_error = _validate_phone(phone) or _contact_taken(phone=phone)
 
 		if not first_name or not last_name or not gender or dob_error:
 			messages.error(request, dob_error or "First name, last name, gender, and date of birth are required.")
@@ -1395,8 +1401,8 @@ def kid_edit(request, person_id):
 		date_of_birth, dob_error = _parse_date(request.POST.get("date_of_birth", ""), "Date of birth")
 		email = request.POST.get("email", "").strip()
 		phone = request.POST.get("phone", "").strip()
-		email_error = _validate_email_value(email)
-		phone_error = _validate_phone(phone)
+		email_error = _validate_email_value(email) or _contact_taken(email=email, person=person)
+		phone_error = _validate_phone(phone) or _contact_taken(phone=phone, person=person)
 
 		if not first_name or not last_name or not gender or dob_error:
 			messages.error(request, dob_error or "Required fields are missing.")
@@ -1462,8 +1468,8 @@ def member_create(request):
 		username = request.POST.get("username", "").strip()
 		password = request.POST.get("password", "")
 		create_account = request.POST.get("create_account") == "on"
-		email_error = _validate_email_value(email)
-		phone_error = _validate_phone(phone)
+		email_error = _validate_email_value(email) or _contact_taken(email=email)
+		phone_error = _validate_phone(phone) or _contact_taken(phone=phone)
 		emergency_phone_error = _validate_phone(emergency_contact_phone)
 
 		if date_of_birth and date_of_birth > timezone.localdate():
@@ -1565,8 +1571,8 @@ def member_edit(request, person_id):
 		create_account = request.POST.get("create_account") == "on"
 		username = request.POST.get("username", "").strip()
 		password = request.POST.get("password", "")
-		email_error = _validate_email_value(email)
-		phone_error = _validate_phone(phone)
+		email_error = _validate_email_value(email) or _contact_taken(email=email, person=person)
+		phone_error = _validate_phone(phone) or _contact_taken(phone=phone, person=person)
 		emergency_phone_error = _validate_phone(emergency_contact_phone)
 		if not first_name or not last_name or not gender or dob_error:
 			messages.error(request, dob_error or "Required fields are missing.")
@@ -1590,7 +1596,7 @@ def member_edit(request, person_id):
 			if not username or len(password) < 8:
 				messages.error(request, "Fill a username and use a password with at least 8 characters.")
 				return render(request, "admin/member_form.html", {**base_context, "form_data": form_data})
-			identity_error = _login_identity_error(username, email)
+			identity_error = _login_identity_error(username, email, person=person)
 			if identity_error:
 				messages.error(request, identity_error)
 				return render(request, "admin/member_form.html", {**base_context, "form_data": form_data})
@@ -1670,8 +1676,8 @@ def admin_person_edit(request, person_id):
 		email = request.POST.get("email", "").strip()
 		phone = request.POST.get("phone", "").strip()
 		address = request.POST.get("address", "").strip()
-		email_error = _validate_email_value(email)
-		phone_error = _validate_phone(phone)
+		email_error = _validate_email_value(email) or _contact_taken(email=email, person=person)
+		phone_error = _validate_phone(phone) or _contact_taken(phone=phone, person=person)
 
 		if not first_name or not last_name or not gender or dob_error:
 			messages.error(request, dob_error or "First name, last name, gender and date of birth are required.")
@@ -1889,7 +1895,7 @@ def admin_baptism_create(request):
 										   timezone.localdate())
 			if age_error:
 				return fail(age_error)
-			contact_error = _validate_email_value(email) or _validate_phone(phone)
+			contact_error = _validate_email_value(email) or _validate_phone(phone) or _contact_taken(phone=phone, email=email)
 			if contact_error:
 				return fail(contact_error)
 			existing = Person.objects.filter(first_name__iexact=first_name, last_name__iexact=last_name,
@@ -1924,6 +1930,38 @@ def _baptism_date_reached(baptism):
 	return bool(baptism.baptism_date) and baptism.baptism_date <= timezone.localdate()
 
 
+# A certificate can be printed at any stage, except for a request that was turned down or called off.
+CERTIFICATE_CLOSED_STATUSES = {SacramentStatus.REJECTED, SacramentStatus.CANCELLED}
+
+
+def _certificate_gaps(record):
+	"""What is still missing before the record is complete; shown next to the certificate buttons, never blocking."""
+	today = timezone.localdate()
+	gaps = []
+	if isinstance(record, Wedding):
+		day, done, done_label = record.wedding_date, record.status == SacramentStatus.MARRIED, "marked as married"
+		if record.status == SacramentStatus.APPROVED:
+			gaps.append("Not scheduled yet")
+		if not record.civil_marriage_recorded:
+			gaps.append("Civil marriage (date and certificate) not recorded")
+		if not record.counselling_completed:
+			gaps.append("Counselling not signed off")
+	else:
+		day = record.baptism_date if isinstance(record, Baptism) else record.dedication_date
+		done, done_label = record.status == SacramentStatus.COMPLETED, "marked completed"
+		if record.status in (SacramentStatus.PENDING, SacramentStatus.APPROVED):
+			gaps.append("Not approved yet" if record.status == SacramentStatus.PENDING else "Not scheduled yet")
+	if not day:
+		gaps.insert(0, "No service date set")
+	elif day > today and not done:
+		gaps.insert(0, f"Service date ({day:%d %b %Y}) not reached yet")
+	if not record.officiant_display:
+		gaps.append("No officiant assigned")
+	if not done:
+		gaps.append(f"Not {done_label} yet, so there is no register number on the certificate")
+	return gaps
+
+
 @login_required
 @staff_required
 def admin_baptism_review(request, baptism_id):
@@ -1949,16 +1987,7 @@ def admin_baptism_review(request, baptism_id):
 			baptism.location = request.POST.get("location", "").strip()[:200]
 			baptism.witnesses = request.POST.get("witnesses", "").strip()
 			baptism.preparation_completed = request.POST.get("preparation_completed") == "on"
-			previous_pastor = baptism.preparation_pastor
-			baptism.preparation_pastor = _resolve_selected_officiant(request.POST.get("preparation_pastor_id", "").strip())
-			baptism.save(update_fields=["location", "witnesses", "preparation_completed", "preparation_pastor", "updated_at"])
-			if baptism.preparation_pastor != previous_pastor:
-				if baptism.preparation_pastor and not baptism.preparation_completed:
-					_tell_officiant(baptism.preparation_pastor, "Baptism preparation",
-						f"You have been asked to prepare {baptism.person} for baptism. Confirm it under Pastoral Tasks once done.")
-				if previous_pastor and not baptism.preparation_completed:
-					_tell_officiant(previous_pastor, "Baptism preparation",
-						f"You are no longer preparing {baptism.person} for baptism.")
+			baptism.save(update_fields=["location", "witnesses", "preparation_completed", "updated_at"])
 			BaptismStatusHistory.record(baptism, request.user, "update_details", previous_status)
 			log(request.user, "update", ActivityLog.CAT_BAPTISM, f"Baptism details updated for {baptism.person.first_name} {baptism.person.last_name}.")
 			messages.success(request, "Baptism details saved.")
@@ -2058,7 +2087,8 @@ def admin_baptism_review(request, baptism_id):
 		notify_member(baptism.person, MemberNotification.CAT_BAPTISM, _bmsg)
 		if action == "schedule":
 			_tell_officiant(baptism.officiant_obj, "Baptism assignment",
-				f"You are officiating the baptism of {baptism.person} on {_when(baptism.baptism_date, _slot_time(baptism))}.")
+				f"You are officiating the baptism of {baptism.person} on {_when(baptism.baptism_date, _slot_time(baptism))}."
+				" Please accept or decline it in your pastor portal.")
 		elif action == "cancel" and previous_status == SacramentStatus.SCHEDULED:
 			_tell_officiant(baptism.officiant_obj, "Baptism cancelled",
 				f"The baptism of {baptism.person} on {_when(previous_date)} was cancelled. {comment}".strip())
@@ -2083,6 +2113,7 @@ def admin_baptism_review(request, baptism_id):
 			"baptism_slots": baptism_slots,
 			"latest_certificate": latest_certificate,
 			"baptism_date_reached": _baptism_date_reached(baptism),
+			"certificate_gaps": _certificate_gaps(baptism),
 			"approve_block": _baptism_age_error(baptism.person, timezone.localdate())
 			if baptism.status == SacramentStatus.PENDING else None,
 			"history": baptism.history.select_related("actor")[:50],
@@ -2096,14 +2127,8 @@ def admin_generate_baptism_certificate(request, baptism_id):
 	baptism = get_object_or_404(Baptism, id=baptism_id)
 	if request.method != "POST":
 		raise Http404
-	if baptism.status not in {SacramentStatus.SCHEDULED, SacramentStatus.COMPLETED}:
-		messages.error(request, "Certificates can only be generated for scheduled or completed baptisms.")
-		return redirect("admin_baptism_review", baptism_id=baptism.id)
-	if not baptism.baptism_date:
-		messages.error(request, "Set baptism date before generating certificate.")
-		return redirect("admin_baptism_review", baptism_id=baptism.id)
-	if not _baptism_date_reached(baptism):
-		messages.error(request, "A certificate can only be issued on or after the baptism date.")
+	if baptism.status in CERTIFICATE_CLOSED_STATUSES:
+		messages.error(request, f"No certificate can be issued for a {baptism.status.lower()} baptism.")
 		return redirect("admin_baptism_review", baptism_id=baptism.id)
 	previous_status = baptism.status
 	generate_baptism_certificate(baptism, design_template=BAPTISM_FIXED_DESIGN_TEMPLATE)
@@ -2253,8 +2278,8 @@ def _dedication_parent_from_post(post, role, queryset):
 	email = post.get(f"{role}_email", "").strip()
 	if not any([first, last, raw_dob, phone, email]):
 		return None, None
-	if not first or not last or not raw_dob:
-		return None, f"For a new {role}, enter first name, last name and date of birth."
+	if not first or not last or not raw_dob or not phone:
+		return None, f"For a new {role}, enter first name, last name, date of birth and phone number."
 	dob, dob_error = _parse_date(raw_dob, f"The {role}'s date of birth")
 	if dob_error:
 		return None, dob_error
@@ -2265,12 +2290,29 @@ def _dedication_parent_from_post(post, role, queryset):
 			validate_email(email)
 		except ValidationError:
 			return None, f"The {role}'s email address is not valid."
+	phone_error = _validate_phone(phone)
+	if phone_error:
+		return None, f"The {role}'s phone: {phone_error}"
+	taken = _contact_taken(phone=phone, email=email, label=f"The {role}'s")
+	if taken:
+		return None, taken
 	existing = Person.objects.filter(first_name__iexact=first, last_name__iexact=last, date_of_birth=dob).first()
 	if existing:
 		return None, (f"{existing} (born {dob:%d %b %Y}) is already in the system. "
 					  f"Search for them under {role.title()} instead of adding them again.")
 	return Person(first_name=first, last_name=last, gender=PARENT_ROLES[role], date_of_birth=dob,
 				  phone=phone, email=email, is_member=False, is_child_profile=False), None
+
+
+def _same_contact_error(first, second, first_label, second_label):
+	"""Two people typed into one form cannot share a phone number or an email address."""
+	if first is None or second is None:
+		return None
+	if first.phone and phone_key(first.phone) == phone_key(second.phone):
+		return f"{first_label.capitalize()} and {second_label} cannot have the same phone number."
+	if first.email and first.email.lower() == (second.email or "").lower():
+		return f"{first_label.capitalize()} and {second_label} cannot have the same email address."
+	return None
 
 
 def _dedication_approve_block(dedication):
@@ -2485,6 +2527,9 @@ def admin_dedication_create(request):
 		mother, parent_error = _dedication_parent_from_post(post, "mother", mothers)
 		if parent_error:
 			return fail(parent_error)
+		parent_error = _same_contact_error(father, mother, "the father", "the mother")
+		if parent_error:
+			return fail(parent_error)
 		reason = post.get("single_parent_reason", "").strip()
 		parent_error = _dedication_parent_errors(father, mother, reason, child=child)
 		if parent_error:
@@ -2689,7 +2734,8 @@ def admin_dedication_review(request, dedication_id):
 		_notify_dedication_parents(dedication, message.strip())
 		if action == "schedule":
 			_tell_officiant(dedication.officiant_obj, "Dedication assignment",
-				f"You are officiating the dedication of {dedication.child} on {_when(dedication.dedication_date, _slot_time(dedication))}.")
+				f"You are officiating the dedication of {dedication.child} on {_when(dedication.dedication_date, _slot_time(dedication))}."
+				" Please accept or decline it in your pastor portal.")
 		elif action == "cancel" and previous_status == SacramentStatus.SCHEDULED:
 			_tell_officiant(dedication.officiant_obj, "Dedication cancelled",
 				f"The dedication of {dedication.child} on {_when(previous_date)} was cancelled. {comment}".strip())
@@ -2716,6 +2762,7 @@ def admin_dedication_review(request, dedication_id):
 			"child_age": _calculate_age(dedication.child.date_of_birth),
 			"max_child_age": BabyDedication.MAX_CHILD_AGE,
 			"dedication_date_reached": _dedication_date_reached(dedication),
+			"certificate_gaps": _certificate_gaps(dedication),
 			"approve_block": _dedication_approve_block(dedication) if dedication.status == SacramentStatus.PENDING else None,
 			"history": dedication.history.select_related("actor")[:50],
 		},
@@ -2728,8 +2775,8 @@ def admin_generate_dedication_certificate(request, dedication_id):
 	dedication = get_object_or_404(BabyDedication, id=dedication_id)
 	if request.method != "POST":
 		raise Http404
-	if dedication.status != SacramentStatus.COMPLETED:
-		messages.error(request, "Mark the dedication as completed before issuing its certificate.")
+	if dedication.status in CERTIFICATE_CLOSED_STATUSES:
+		messages.error(request, f"No certificate can be issued for a {dedication.status.lower()} dedication.")
 		return redirect("admin_dedication_review", dedication_id=dedication.id)
 	generate_dedication_certificate(dedication, design_template=DEDICATION_FIXED_DESIGN_TEMPLATE)
 	DedicationStatusHistory.record(dedication, request.user, "generate_certificate", dedication.status)
@@ -2962,7 +3009,7 @@ def _officiant_form_error(values, officiant=None, image=None, image_label="Signa
 		return "First name and last name are required."
 	if values["gender"] and values["gender"] not in dict(Officiant.GENDER_CHOICES):
 		return "Select a valid gender."
-	phone_error = _validate_phone(values["phone"])
+	phone_error = _validate_phone(values["phone"]) or _contact_taken(phone=values["phone"], officiant=officiant)
 	if phone_error:
 		return phone_error
 	full_name = f"{values['first_name']} {values['last_name']}"
@@ -3057,7 +3104,7 @@ def admin_officiant_login(request, officiant_id):
 		if not username or not password:
 			messages.error(request, "Username and a temporary password are required.")
 			return back
-		identity_error = _login_identity_error(username, email, email_required=True)
+		identity_error = _login_identity_error(username, email, email_required=True, officiant=officiant)
 		if identity_error:
 			messages.error(request, identity_error)
 			return back
@@ -3203,7 +3250,7 @@ def admin_assign_officiant(request, kind, pk):
 	change = f"Officiant changed from {previous} to {officiant}." if previous else f"Officiant set to {officiant}."
 	_record_history(history_model, record, request.user, "assign_officiant", change)
 	log(request.user, "update", ActivityLog.CAT_SYSTEM, f"{title.capitalize()}: {change}")
-	_tell_officiant(officiant, "New assignment", f"You are officiating {title} on {_when(day, time)}.")
+	_tell_officiant(officiant, "New assignment", f"You are officiating {title} on {_when(day, time)}. Please accept or decline it in your pastor portal.")
 	if previous:
 		_tell_officiant(previous, "Assignment changed", f"You are no longer officiating {title} on {_when(day, time)}.")
 	messages.success(request, change)
@@ -3505,14 +3552,14 @@ def admin_wedding_create(request):
 	def _create_person_from_manual(prefix):
 		first_name = request.POST.get(f"{prefix}_first_name", "").strip()
 		last_name = request.POST.get(f"{prefix}_last_name", "").strip()
-		gender = request.POST.get(f"{prefix}_gender", "").strip()
+		gender = "Male" if prefix == "groom" else "Female"  # a groom is always male, a bride always female
 		dob_raw = request.POST.get(f"{prefix}_date_of_birth", "")
 		phone = request.POST.get(f"{prefix}_phone", "").strip()
 		email = request.POST.get(f"{prefix}_email", "").strip()
 		address = request.POST.get(f"{prefix}_address", "").strip()
 		church_name = request.POST.get(f"{prefix}_church_name", "").strip()
 
-		if not first_name and not last_name and not gender and not dob_raw:
+		if not first_name and not last_name and not dob_raw:
 			return None, f"Select an existing {prefix} or provide full manual details."
 
 		dob, dob_error = _parse_date(dob_raw, "Date of birth")
@@ -3525,6 +3572,9 @@ def admin_wedding_create(request):
 		phone_error = _validate_phone(phone)
 		if email_error or phone_error:
 			return None, email_error or phone_error
+		taken = _contact_taken(phone=phone, email=email, label=f"The {prefix}'s")
+		if taken:
+			return None, taken
 
 		person = Person.objects.create(
 			first_name=first_name,
@@ -3597,8 +3647,10 @@ def admin_wedding_create(request):
 		if bride.is_member:
 			bride_church_name = ""
 
-		document_error = _validate_health_document(groom_health_document, "Groom") or _validate_health_document(
-			bride_health_document, "Bride"
+		# Health documents are optional here; they can be added later from the wedding's edit page.
+		document_error = (
+			(groom_health_document and _validate_health_document(groom_health_document, "Groom"))
+			or (bride_health_document and _validate_health_document(bride_health_document, "Bride"))
 		)
 		if document_error:
 			messages.error(request, document_error)
@@ -3633,7 +3685,8 @@ def admin_wedding_create(request):
 		log(request.user, "create", ActivityLog.CAT_WEDDING, f"Wedding created for {groom} & {bride}.")
 		_tell_officiant(officiant_obj, "Wedding assignment",
 			f"You are officiating the wedding of {groom} & {bride} on {_when(wedding.wedding_date, wedding.wedding_time)}, "
-			"and you are their counselling pastor. Book their counselling sessions in the pastor portal.")
+			"and you are their counselling pastor. Please accept or decline the wedding, and book their counselling sessions, "
+			"in the pastor portal.")
 		messages.success(request, "Wedding created.")
 		return redirect("admin_wedding_review", wedding_id=wedding.id)
 	return render(request, "admin/wedding_form.html", form_context)
@@ -3679,11 +3732,18 @@ def admin_wedding_review(request, wedding_id):
 				if civil_date > timezone.localdate():
 					messages.error(request, "The civil marriage date cannot be in the future.")
 					return back
+			civil_certificate = request.FILES.get("civil_marriage_certificate")
+			if civil_certificate:
+				certificate_error = _validate_document(civil_certificate, "The civil marriage certificate")
+				if certificate_error:
+					messages.error(request, certificate_error)
+					return back
 			wedding.witnesses = request.POST.get("witnesses", "").strip()
 			wedding.civil_marriage_date = civil_date
-			wedding.civil_marriage_number = request.POST.get("civil_marriage_number", "").strip()[:60]
+			if civil_certificate:  # no new file keeps the one already uploaded
+				wedding.civil_marriage_certificate = civil_certificate
 			wedding.save(update_fields=[
-				"witnesses", "civil_marriage_date", "civil_marriage_number", "updated_at",
+				"witnesses", "civil_marriage_date", "civil_marriage_certificate", "updated_at",
 			])
 			WeddingStatusHistory.record(wedding, request.user, "update_details", previous_status)
 			log(request.user, "update", ActivityLog.CAT_WEDDING, f"Wedding details updated for {wedding.groom} & {wedding.bride}.")
@@ -3730,7 +3790,7 @@ def admin_wedding_review(request, wedding_id):
 			notifications.send_wedding_scheduled(wedding)
 			member_message = f"Your wedding has been scheduled for {when}."
 			couple = f"{wedding.groom} & {wedding.bride}"
-			_tell_officiant(wedding.officiant_obj, "Wedding assignment", f"You are officiating the wedding of {couple} on {when}.")
+			_tell_officiant(wedding.officiant_obj, "Wedding assignment", f"You are officiating the wedding of {couple} on {when}. Please accept or decline it in your pastor portal.")
 			if previous_officiant and previous_officiant != wedding.officiant_obj:
 				_tell_officiant(previous_officiant, "Wedding reassigned", f"You are no longer officiating the wedding of {couple}.")
 			if new_counsellor:
@@ -3755,7 +3815,7 @@ def admin_wedding_review(request, wedding_id):
 			if not wedding.wedding_date or wedding.wedding_date > timezone.localdate():
 				missing.append("the wedding date has not been reached yet")
 			if not wedding.civil_marriage_recorded:
-				missing.append("the civil marriage (date and certificate number) is not recorded")
+				missing.append("the civil marriage (date and certificate) is not recorded")
 			if not wedding.counselling_completed:
 				missing.append("pre-marital counselling has not been signed off by the counselling pastor")
 			if missing:
@@ -3823,6 +3883,7 @@ def admin_wedding_review(request, wedding_id):
 			"wedding_slots": _wedding_slots(include_slot=wedding.available_slot),
 			"latest_certificate": latest_certificate,
 			"date_reached": bool(wedding.wedding_date) and wedding.wedding_date <= today,
+			"certificate_gaps": _certificate_gaps(wedding),
 			"history": wedding.history.select_related("actor")[:50],
 			"counselling_sessions": wedding.counselling_sessions.select_related("officiant"),
 			"counselling_signed_off_by": wedding.history.filter(action="counselling_signed_off").select_related("actor").first(),
@@ -3925,8 +3986,8 @@ def admin_generate_wedding_certificate(request, wedding_id):
 	wedding = get_object_or_404(Wedding, id=wedding_id)
 	if request.method != "POST":
 		raise Http404
-	if wedding.status != SacramentStatus.MARRIED:
-		messages.error(request, "A marriage certificate can only be issued once the wedding is marked as married.")
+	if wedding.status in CERTIFICATE_CLOSED_STATUSES:
+		messages.error(request, "No marriage certificate can be issued for a cancelled wedding.")
 		return redirect("admin_wedding_review", wedding_id=wedding.id)
 	if wedding.marriage_resolution == Wedding.RESOLUTION_ANNULLED:
 		messages.error(request, "This marriage was annulled, so no marriage certificate can be issued for it.")
@@ -4708,7 +4769,7 @@ def member_profile(request):
 			uploaded_photo = request.FILES.get("profile_photo")
 			email_error = _login_identity_error(None, email, exclude_user=request.user,
 												email_required=_is_pastor_login(request.user))
-			phone_error = _validate_phone(phone)
+			phone_error = _validate_phone(phone) or _contact_taken(phone=phone, user=request.user)
 			if email_error or phone_error:
 				messages.error(request, email_error or phone_error)
 				return redirect("member_profile")
@@ -4901,6 +4962,7 @@ def member_wedding_request(request):
 			}
 			partner_dob, partner_dob_error = _parse_date(request.POST.get("partner_date_of_birth", ""), "Partner date of birth")
 			required = ("first_name", "last_name", "gender", "church_name", "province", "district", "sector", "cell", "village")
+			fields["gender"] = "Female" if owner_role == "groom" else "Male"  # the partner of a groom is the bride
 			if partner_dob_error or any(not fields[key] for key in required):
 				return fail(
 					partner_dob_error
@@ -4917,6 +4979,10 @@ def member_wedding_request(request):
 				first_name__iexact=fields["first_name"], last_name__iexact=fields["last_name"],
 				date_of_birth=partner_dob, is_member=False,
 			).first()
+			taken = _contact_taken(phone=fields["phone"], email=fields["email"], person=partner,
+								   label="Your partner's")
+			if taken:
+				return fail(taken)
 			if partner is None:
 				new_partner_fields = {key: fields[key] for key in fields if key != "church_name"}
 				new_partner_fields["date_of_birth"] = partner_dob
@@ -5087,7 +5153,7 @@ def member_wedding_edit(request, request_id):
 			# Non-member partner: update JSON data + the linked Person record
 			p_first = request.POST.get("partner_first_name", "").strip()
 			p_last = request.POST.get("partner_last_name", "").strip()
-			p_gender = request.POST.get("partner_gender", "").strip()
+			p_gender = "Female" if wrequest.submitter_role == "groom" else "Male"  # fixed by the partner's role
 			p_dob_raw = request.POST.get("partner_date_of_birth", "").strip()
 			p_phone = request.POST.get("partner_phone", "").strip()
 			p_email = request.POST.get("partner_email", "").strip()
@@ -5100,8 +5166,10 @@ def member_wedding_edit(request, request_id):
 			p_village = request.POST.get("partner_village", "").strip()
 
 			p_dob, p_dob_error = _parse_date(p_dob_raw, "Partner date of birth")
-			email_err = _validate_email_value(p_email) if p_email else None
-			phone_err = _validate_phone(p_phone) if p_phone else None
+			email_err = (_validate_email_value(p_email) or _contact_taken(email=p_email, person=wrequest.partner,
+																		label="Your partner's")) if p_email else None
+			phone_err = (_validate_phone(p_phone) or _contact_taken(phone=p_phone, person=wrequest.partner,
+																	label="Your partner's")) if p_phone else None
 
 			if p_dob_error or email_err or phone_err:
 				messages.error(request, p_dob_error or email_err or phone_err)
@@ -5347,8 +5415,8 @@ def _parse_member_dedication(request, member_person, dedication=None):
 		last = post.get("other_last_name", "").strip()
 		phone = post.get("other_phone", "").strip()
 		dob, dob_error = _parse_date(post.get("other_date_of_birth", ""), "Other parent's date of birth")
-		if not first or not last or dob_error:
-			return None, dob_error or "Give the other parent's first name, last name and date of birth."
+		if not first or not last or dob_error or not phone:
+			return None, dob_error or "Give the other parent's first name, last name, date of birth and phone number."
 		if dob > timezone.localdate():
 			return None, "The other parent's date of birth cannot be in the future."
 		phone_error = _validate_phone(phone)
@@ -5362,6 +5430,9 @@ def _parse_member_dedication(request, member_person, dedication=None):
 			gender="Female" if role == "father" else "Male", is_member=False,
 		)
 		if phone and not other.phone:
+			taken = _contact_taken(phone=phone, person=other, label="The other parent's")
+			if taken:
+				return None, taken
 			other.phone = phone
 	elif mode == "none":
 		reason = post.get("single_parent_reason", "").strip()
@@ -5959,3 +6030,33 @@ def admin_deleted_records(request):
 		records = records.filter(Q(record_label__icontains=query) | Q(record_type__icontains=query) | Q(reason__icontains=query))
 	page_obj = Paginator(records, 20).get_page(request.GET.get("page"))
 	return render(request, "admin/deleted_records.html", {"page_obj": page_obj, "q": query})
+
+
+@login_required
+def contact_check(request):
+	"""Live check behind every phone and email box: is this value already someone else's?"""
+	owner = request.GET.get("owner", "").strip()
+	person = user = officiant = None
+	for part in filter(None, owner.split(",")):
+		kind, _, value = part.partition(":")
+		if kind == "me":
+			user = request.user
+		elif kind == "person" and value:
+			person = Person.objects.filter(id=value).first() if _is_uuid(value) else None
+		elif kind == "officiant" and value:
+			officiant = Officiant.objects.filter(id=value).first() if _is_uuid(value) else None
+		elif kind == "user" and value.isdigit() and request.user.is_staff:
+			user = User.objects.filter(id=int(value)).first()
+	errors = contact_errors(
+		phone=request.GET.get("phone", "").strip()[:30], email=request.GET.get("email", "").strip()[:254],
+		person=person, user=user, officiant=officiant,
+	)
+	return JsonResponse({"phone": errors.get("phone", ""), "email": errors.get("email", "")})
+
+
+def _is_uuid(value):
+	try:
+		uuid.UUID(str(value))
+	except ValueError:
+		return False
+	return True

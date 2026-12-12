@@ -1,6 +1,9 @@
 from django.contrib import admin
 from django.utils.html import format_html
-from .models import AdminProfile, AvailableSlot, BabyDedication, Baptism, BlackoutDate, Certificate, MemberAccount, Officiant, Person, Wedding
+from .models import (
+	AdminProfile, AvailableSlot, BabyDedication, Baptism, BlackoutDate, Certificate, CounsellingSession, MemberAccount, Officiant,
+	OfficiantUnavailability, Person, Wedding, WeddingRequest,
+)
 
 
 class NoDeleteAdmin(admin.ModelAdmin):
@@ -107,3 +110,36 @@ class CertificateAdmin(NoDeleteAdmin):
 	list_display = ("certificate_number", "service_type", "issued_date", "is_valid")
 	list_filter = ("service_type", "is_valid")
 	search_fields = ("certificate_number",)
+
+
+class ReadOnlyAdmin(admin.ModelAdmin):
+	"""View-only: these records change only through the app, which enforces consent, counselling and availability rules."""
+
+	def has_add_permission(self, request):
+		return False
+
+	def has_change_permission(self, request, obj=None):
+		return False
+
+	def has_delete_permission(self, request, obj=None):
+		return False
+
+
+@admin.register(WeddingRequest)
+class WeddingRequestAdmin(ReadOnlyAdmin):
+	list_display = ("submitter", "partner", "submitter_role", "partner_consented", "status", "created_at")
+	list_filter = ("status", "partner_consented")
+	search_fields = ("submitter__first_name", "submitter__last_name", "partner__first_name", "partner__last_name")
+
+
+@admin.register(CounsellingSession)
+class CounsellingSessionAdmin(ReadOnlyAdmin):
+	list_display = ("wedding", "date", "time", "topic", "status", "officiant")
+	list_filter = ("status",)
+	search_fields = ("topic", "officiant__name")
+
+
+@admin.register(OfficiantUnavailability)
+class OfficiantUnavailabilityAdmin(ReadOnlyAdmin):
+	list_display = ("officiant", "start_date", "end_date", "reason")
+	search_fields = ("officiant__name", "reason")

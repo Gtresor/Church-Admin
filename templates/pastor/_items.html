@@ -8,13 +8,31 @@
       <strong style="color:#1a202c;">{{ item.title }}</strong>
       <div style="font-size:0.82rem;color:#718096;">
         {% if show_date %}{{ item.date|date:"D d M Y" }} &middot; {% endif %}{{ item.time_label }} &middot; {{ item.status }}
+        {% if item.held_at %}&middot; <span style="color:#15803d;">You confirmed it took place; the office will record it</span>
+        {% elif item.can_mark_held %}&middot; <strong style="color:#b45309;">Please confirm it took place</strong>
+        {% elif item.awaiting_reply %}&middot; <strong style="color:#b45309;">Awaiting your reply</strong>
+        {% elif item.can_decline and item.record.officiant_confirmed_at %}&middot; <span style="color:#15803d;">Accepted</span>{% endif %}
       </div>
     </div>
     <div class="d-flex gap-2">
       <a href="{% url 'pastor_day_sheet' item.date|date:'Y-m-d' %}" class="pg-btn-outline pg-btn-sm">Day sheet</a>
       {% if item.kind == 'counselling' %}
-        <a href="{% url 'pastor_counselling_couple' item.record.wedding_id %}" class="pg-btn-outline pg-btn-sm">Open</a>
-      {% elif item.can_decline %}
+        {% if item.record.status == 'Scheduled' and item.record.started_at %}
+        <a href="{% url 'pastor_counselling_session' item.record.pk %}" class="pg-btn-primary pg-btn-sm">Continue session</a>
+        {% elif item.record.status == 'Scheduled' %}
+        <form method="post" action="{% url 'pastor_counselling_session' item.record.pk %}" class="d-inline">{% csrf_token %}<button class="pg-btn-primary pg-btn-sm" name="action" value="start">Open session</button></form>
+        {% else %}
+        <a href="{% url 'pastor_counselling_session' item.record.pk %}" class="pg-btn-outline pg-btn-sm">View notes</a>
+        {% endif %}
+      {% elif item.can_mark_held %}
+        <button type="button" class="pg-btn-primary pg-btn-sm" data-bs-toggle="modal" data-bs-target="#heldModal"
+                data-held-url="{% url 'pastor_mark_held' item.kind item.record.pk %}" data-title="{{ item.title }}">Service held</button>
+      {% elif item.can_decline and not item.held_at %}
+        {% if item.awaiting_reply %}
+        <form method="post" action="{% url 'pastor_accept' item.kind item.record.pk %}" class="d-inline">
+          {% csrf_token %}<button type="submit" class="pg-btn-primary pg-btn-sm">Accept</button>
+        </form>
+        {% endif %}
         <button type="button" class="pg-btn-danger pg-btn-sm" data-bs-toggle="modal" data-bs-target="#declineModal"
                 data-decline-url="{% url 'pastor_decline' item.kind item.record.pk %}" data-title="{{ item.title }}">Decline</button>
       {% endif %}

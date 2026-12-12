@@ -109,7 +109,7 @@
           <input type="hidden" name="action" value="account">
           <div class="row g-3">
             <div class="col-md-6"><label class="pg-label">Username</label><input type="text" name="username" class="pg-input" value="{{ target_user.username }}" required></div>
-            <div class="col-md-6"><label class="pg-label">Email</label><input type="email" name="email" class="pg-input" value="{{ target_user.email|default:'' }}"></div>
+            <div class="col-md-6"><label class="pg-label">Email</label><input type="email" name="email" class="pg-input" value="{{ target_user.email|default:'' }}" data-contact-owner="user:{{ target_user.id }}"></div>
             <div class="col-md-6">
               <label class="pg-label">New Password (optional)</label>
               <div class="d-flex gap-2">
@@ -189,8 +189,8 @@
           {% csrf_token %}
           <input type="hidden" name="action" value="contact">
           <div class="row g-3">
-            <div class="col-md-6"><label class="pg-label">Email</label><input type="email" name="email" class="pg-input" value="{% if member_person %}{{ member_person.email|default:'' }}{% else %}{{ target_user.email|default:'' }}{% endif %}"></div>
-            <div class="col-md-6"><label class="pg-label">Phone</label><input type="text" name="phone" class="pg-input" value="{% if member_person %}{{ member_person.phone|default:'' }}{% endif %}" {% if not member_person %}disabled{% endif %}></div>
+            <div class="col-md-6"><label class="pg-label">Email</label><input type="email" name="email" class="pg-input" value="{% if member_person %}{{ member_person.email|default:'' }}{% else %}{{ target_user.email|default:'' }}{% endif %}" data-contact-owner="user:{{ target_user.id }}"></div>
+            <div class="col-md-6"><label class="pg-label">Phone</label><input type="text" name="phone" class="pg-input" value="{% if member_person %}{{ member_person.phone|default:'' }}{% endif %}" {% if not member_person %}disabled{% endif %} data-contact-owner="user:{{ target_user.id }}"></div>
             <div class="col-12">
               <label class="pg-label">Address</label>
               <textarea name="address" class="pg-input" rows="3" style="height:auto;" {% if not member_person %}disabled{% endif %}>{% if member_person %}{{ member_person.address|default:'' }}{% endif %}</textarea>

@@ -866,7 +866,7 @@ def _draw_wedding(c, certificate: Certificate):
             title="Marriage Covenant Certificate",
             subtitle="This certifies the covenant union of",
             names=f"{wedding.groom} & {wedding.bride}",
-            service_date=wedding.wedding_date.strftime("%d %b %Y"),
+            service_date=wedding.wedding_date.strftime("%d %b %Y") if wedding.wedding_date else "N/A",
             officiant=wedding.officiant,
             cert_number=certificate.certificate_number,
             palette=("#F5F8FF", "#1B3A6F", "#14233F"),
@@ -882,7 +882,7 @@ def _draw_wedding(c, certificate: Certificate):
         title="Marriage Certificate",
         subtitle="This certifies the holy union of",
         names=f"{wedding.groom} & {wedding.bride}",
-        service_date=wedding.wedding_date.strftime("%d %b %Y"),
+        service_date=wedding.wedding_date.strftime("%d %b %Y") if wedding.wedding_date else "N/A",
         officiant=wedding.officiant,
         cert_number=certificate.certificate_number,
         palette=("#FFFDF5", "#9D7A3A", "#4D3B1F"),
@@ -936,11 +936,15 @@ def render_baptism_preview_pdf(baptism: Baptism, design_template: str) -> bytes:
 
 def generate_baptism_certificate(baptism: Baptism, design_template: str = "baptism_og") -> Certificate:
     certificate = _create_or_get_certificate(Certificate.BAPTISM, baptism, design_template)
-    # Complete first: saving a completed baptism assigns its register number,
-    # which is printed on the certificate.
+    # A scheduled baptism whose date has come is completed first: saving a completed baptism
+    # assigns its register number, which is printed on the certificate. A certificate printed
+    # earlier leaves the status alone.
     baptism.certificate_generated = True
-    baptism.status = "Completed"
-    baptism.save(update_fields=["certificate_generated", "status", "updated_at"])
+    fields = ["certificate_generated", "updated_at"]
+    if baptism.status == "Scheduled" and baptism.baptism_date and baptism.baptism_date <= timezone.localdate():
+        baptism.status = "Completed"
+        fields.append("status")
+    baptism.save(update_fields=fields)
     _save_certificate_pdf(certificate, _draw_baptism)
     return certificate
 

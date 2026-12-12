@@ -1,0 +1,124 @@
+<script>
+/* One phone number and one email per person in the whole system: every phone and email box says so as it is typed. */
+(function () {
+  var URL = "{% url 'contact_check' %}";
+  var SELECTOR = 'input[name="phone"], input[name="email"], input[name$="_phone"], input[name$="_email"]';
+  var SKIP = /emergency_contact_phone/;
+
+  function kindOf(input) { return /phone$/.test(input.name) ? "phone" : "email"; }
+  function phoneKey(v) {
+    var d = (v || "").replace(/\D/g, "");
+    if (d.length === 12 && d.indexOf("250") === 0) return d.slice(3);
+    if (d.length === 10 && d.charAt(0) === "0") return d.slice(1);
+    return d;
+  }
+  function sameValue(kind, a, b) {
+    return kind === "phone" ? phoneKey(a) !== "" && phoneKey(a) === phoneKey(b)
+                            : a.trim() !== "" && a.trim().toLowerCase() === b.trim().toLowerCase();
+  }
+  function visible(el) { return !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length); }
+
+  function note(input) {
+    if (!input._contactNote) {
+      var div = document.createElement("div");
+      div.className = "contact-taken";
+      div.setAttribute("role", "alert");
+      div.style.cssText = "display:none;color:#dc2626;font-size:0.8rem;font-weight:600;margin-top:0.3rem;";
+      var anchor = input.closest(".input-group") || input;
+      anchor.insertAdjacentElement("afterend", div);
+      input._contactNote = div;
+    }
+    return input._contactNote;
+  }
+  function show(input, message) {
+    var div = note(input);
+    div.textContent = message || "";
+    div.style.display = message ? "block" : "none";
+    input.style.borderColor = message ? "#dc2626" : "";
+    input.setAttribute("aria-invalid", message ? "true" : "false");
+  }
+
+  function owner(input) {
+    if (input.dataset.contactOwner) return input.dataset.contactOwner;
+    var spec = input.dataset.contactOwnerFields, form = input.form, parts = [];
+    if (spec && form) {
+      spec.split(",").forEach(function (pair) {
+        var bits = pair.split(":"), field = form.elements[bits[0]];
+        if (field && field.value) parts.push(bits[1] + ":" + field.value);
+      });
+    }
+    return parts.join(",");
+  }
+
+  function siblingClash(input) {
+    // Two people on one form (groom and bride, father and mother) cannot share a phone or email.
+    var form = input.form, kind = kindOf(input);
+    if (!form || !input.value.trim()) return "";
+    var inputs = form.querySelectorAll(SELECTOR);
+    for (var i = 0; i < inputs.length; i++) {
+      var other = inputs[i];
+      if (other === input || SKIP.test(other.name) || kindOf(other) !== kind || !visible(other)) continue;
+      if (other.name === input.name) continue;  // the same field shown twice (e.g. account and contact tabs)
+      if (sameValue(kind, input.value, other.value)) {
+        return kind === "phone" ? "This phone number is already entered for someone else on this form."
+                                : "This email address is already entered for someone else on this form.";
+      }
+    }
+    return "";
+  }
+
+  function check(input) {
+    var value = input.value.trim(), kind = kindOf(input);
+    var seq = (input._contactSeq || 0) + 1;
+    input._contactSeq = seq;
+    if (!value) { show(input, ""); return; }
+    var clash = siblingClash(input);
+    if (clash) { show(input, clash); return; }
+    if (kind === "phone" && phoneKey(value).length < 6) { show(input, ""); return; }
+    if (kind === "email" && value.indexOf("@") < 1) { show(input, ""); return; }
+    var params = new URLSearchParams();
+    params.set(kind, value);
+    params.set("owner", owner(input));
+    fetch(URL + "?" + params.toString(), {credentials: "same-origin", headers: {"X-Requested-With": "XMLHttpRequest"}})
+      .then(function (r) { return r.ok ? r.json() : {}; })
+      .then(function (data) { if (input._contactSeq === seq) show(input, data[kind] || ""); })
+      .catch(function () {});
+  }
+
+  function attach(input) {
+    if (input._contactWired || SKIP.test(input.name) || input.type === "hidden") return;
+    if (input.closest('[data-contact-check="off"]')) return;
+    input._contactWired = true;
+    var timer;
+    input.addEventListener("input", function () { clearTimeout(timer); timer = setTimeout(function () { check(input); }, 400); });
+    input.addEventListener("blur", function () { clearTimeout(timer); check(input); });
+    if (input.value.trim()) check(input);
+    if (input.form && !input.form._contactWired) {
+      input.form._contactWired = true;
+      input.form.addEventListener("submit", function (event) {
+        var bad = Array.prototype.filter.call(input.form.querySelectorAll(SELECTOR), function (el) {
+          return el._contactNote && el._contactNote.style.display === "block" && visible(el) && !el.disabled;
+        });
+        if (bad.length) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          bad[0].focus();
+          bad[0].scrollIntoView({block: "center", behavior: "smooth"});
+        }
+      }, true);
+      // Re-check when the person the form is about changes (e.g. the member chosen for a new login).
+      input.form.addEventListener("change", function (event) {
+        if (event.target.matches && event.target.matches("select")) {
+          input.form.querySelectorAll(SELECTOR).forEach(function (el) { if (el._contactWired) check(el); });
+        }
+      });
+    }
+  }
+
+  function wire(root) { (root || document).querySelectorAll(SELECTOR).forEach(attach); }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function () { wire(); });
+  else wire();
+  // Forms that add boxes later (pop-ups, "add new person" sections).
+  new MutationObserver(function () { wire(); }).observe(document.documentElement, {childList: true, subtree: true});
+})();
+</script>

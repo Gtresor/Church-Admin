@@ -1,0 +1,34 @@
+{# Couple details pop-up. Expects: couple (from _couple_details), wedding. Open it with data-bs-target="#couple-<wedding id>". #}
+<div class="modal fade" id="couple-{{ wedding.id }}" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">{{ wedding.groom }} &amp; {{ wedding.bride }}</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div class="row g-3">
+          {% for p in couple %}
+          <div class="col-md-6">
+            <div class="pg-card-sm h-100" style="border:1px solid #eef2f7;border-radius:0.75rem;padding:1rem;">
+              <div class="pg-label">{{ p.role }}</div>
+              <div style="font-weight:700;font-size:1.05rem;color:#1a202c;">{{ p.person }}</div>
+              <table class="table table-sm mb-0 mt-2" style="font-size:0.9rem;">
+                <tr><th style="width:110px;color:#4a5568;">Age</th>
+                    <td>{{ p.age }} years{% if p.age_at_wedding is not None and p.age_at_wedding != p.age %} ({{ p.age_at_wedding }} on the wedding day){% endif %}</td></tr>
+                <tr><th style="color:#4a5568;">Born</th><td>{{ p.person.date_of_birth|date:"d M Y" }}</td></tr>
+                <tr><th style="color:#4a5568;">Phone</th>
+                    <td>{% if p.person.phone %}<a href="tel:{{ p.person.phone }}">{{ p.person.phone }}</a>{% else %}<span style="color:#a0aec0;">Not given</span>{% endif %}</td></tr>
+                <tr><th style="color:#4a5568;">Email</th>
+                    <td>{% if p.person.email %}<a href="mailto:{{ p.person.email }}">{{ p.person.email }}</a>{% else %}<span style="color:#a0aec0;">Not given</span>{% endif %}</td></tr>
+                <tr><th style="color:#4a5568;">Church</th><td>{{ p.church }}</td></tr>
+              </table>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+        <p class="mb-0 mt-3" style="font-size:0.8rem;color:#718096;">Wedding {{ wedding.wedding_date|date:"l d F Y"|default:"date not set yet" }}. Use these details only for their counselling.</p>
+      </div>
+    </div>
+  </div>
+</div>

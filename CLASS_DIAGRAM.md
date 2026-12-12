@@ -184,7 +184,7 @@ classDiagram
         +str witnesses
         +bool counselling_completed
         +date civil_marriage_date
-        +str civil_marriage_number
+        +file civil_marriage_certificate
         +str register_number
         +FileField groom_health_document
         +FileField bride_health_document

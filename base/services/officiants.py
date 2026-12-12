@@ -26,6 +26,9 @@ class Commitment:
 	status: str
 	staff_url: str
 	can_decline: bool = False
+	awaiting_reply: bool = False  # assigned but the pastor has not accepted yet
+	can_mark_held: bool = False   # the date has come and the pastor has not yet confirmed it took place
+	held_at: Optional[object] = None
 	details: list = field(default_factory=list)  # (label, value) pairs for the pastor's day sheet
 
 	@property
@@ -35,6 +38,14 @@ class Commitment:
 	@property
 	def time_label(self):
 		return self.time.strftime("%H:%M") if self.time else "Time not set"
+
+
+def _can_mark_held(record, day):
+	from django.utils import timezone
+	return (
+		record.status == SacramentStatus.SCHEDULED and day is not None
+		and day <= timezone.localdate() and not record.held_confirmed_at
+	)
 
 
 def _slot_time(record):
@@ -57,7 +68,8 @@ def _baptisms(officiant, start, end):
 		yield Commitment(
 			"baptism", "Baptism", b, b.baptism_date, _slot_time(b), f"Baptism of {b.person}", b.status,
 			reverse("admin_baptism_review", args=[b.id]),
-			can_decline=b.status == SacramentStatus.SCHEDULED, details=details,
+			can_decline=b.status == SacramentStatus.SCHEDULED, awaiting_reply=b.awaiting_officiant_reply, details=details,
+			can_mark_held=_can_mark_held(b, b.baptism_date), held_at=b.held_confirmed_at,
 		)
 
 
@@ -82,7 +94,8 @@ def _dedications(officiant, start, end):
 		yield Commitment(
 			"dedication", "Dedication", d, d.dedication_date, _slot_time(d), f"Dedication of {d.child}", d.status,
 			reverse("admin_dedication_review", args=[d.id]),
-			can_decline=d.status == SacramentStatus.SCHEDULED, details=details,
+			can_decline=d.status == SacramentStatus.SCHEDULED, awaiting_reply=d.awaiting_officiant_reply, details=details,
+			can_mark_held=_can_mark_held(d, d.dedication_date), held_at=d.held_confirmed_at,
 		)
 
 
@@ -101,12 +114,14 @@ def _weddings(officiant, start, end):
 			("Couple", f"{w.groom} & {w.bride}"),
 			("Witnesses", w.witnesses or "-"),
 			("Counselling", "Signed off" if w.counselling_completed else "Not signed off"),
-			("Civil marriage", w.civil_marriage_number or "Not recorded"),
+			("Civil marriage", f"{w.civil_marriage_date:%d %b %Y}" if w.civil_marriage_recorded else "Not recorded"),
 		]
 		yield Commitment(
 			"wedding", "Wedding", w, w.wedding_date, w.wedding_time, f"Wedding of {w.groom} & {w.bride}", w.status,
 			reverse("admin_wedding_review", args=[w.id]),
-			can_decline=w.status in (SacramentStatus.APPROVED, SacramentStatus.SCHEDULED), details=details,
+			can_decline=w.status in (SacramentStatus.APPROVED, SacramentStatus.SCHEDULED),
+			awaiting_reply=w.awaiting_officiant_reply, details=details,
+			can_mark_held=_can_mark_held(w, w.wedding_date), held_at=w.held_confirmed_at,
 		)
 
 
@@ -187,3 +202,39 @@ def needs_officiant():
 		items.append(("Wedding", f"Wedding of {w.groom} & {w.bride}", w.wedding_date, reverse("admin_wedding_review", args=[w.id])))
 	items.sort(key=lambda row: row[2] or date_type.max)
 	return [{"kind": k, "title": t, "date": d, "url": u} for k, t, d, u in items]
+
+
+def awaiting_reply():
+	"""Upcoming services whose assigned pastor has not accepted yet, soonest first (for the church office)."""
+	from django.utils import timezone
+	today = timezone.localdate()
+	items = []
+	for b in Baptism.objects.filter(status=SacramentStatus.SCHEDULED, officiant_obj__isnull=False,
+								  officiant_confirmed_at__isnull=True).select_related("person", "officiant_obj"):
+		items.append((f"Baptism of {b.person}", b.baptism_date, b.officiant_obj, reverse("admin_baptism_review", args=[b.id])))
+	for d in BabyDedication.objects.filter(status=SacramentStatus.SCHEDULED, officiant_obj__isnull=False,
+										   officiant_confirmed_at__isnull=True).select_related("child", "officiant_obj"):
+		items.append((f"Dedication of {d.child}", d.dedication_date, d.officiant_obj, reverse("admin_dedication_review", args=[d.id])))
+	for w in Wedding.objects.filter(status__in=[SacramentStatus.APPROVED, SacramentStatus.SCHEDULED],
+								   officiant_obj__isnull=False, officiant_confirmed_at__isnull=True,
+								   ).select_related("groom", "bride", "officiant_obj"):
+		items.append((f"Wedding of {w.groom} & {w.bride}", w.wedding_date, w.officiant_obj, reverse("admin_wedding_review", args=[w.id])))
+	items = [row for row in items if row[1] is None or row[1] >= today]
+	items.sort(key=lambda row: row[1] or date_type.max)
+	return [{"title": t, "date": d, "officiant": o, "url": u} for t, d, o, u in items]
+
+
+def ready_to_record():
+	"""Scheduled services the officiant confirmed took place, waiting for the office to record them."""
+	items = []
+	for b in Baptism.objects.filter(status=SacramentStatus.SCHEDULED, held_confirmed_at__isnull=False
+								  ).select_related("person", "officiant_obj"):
+		items.append((f"Baptism of {b.person}", b.baptism_date, b.officiant_obj, reverse("admin_baptism_review", args=[b.id])))
+	for d in BabyDedication.objects.filter(status=SacramentStatus.SCHEDULED, held_confirmed_at__isnull=False
+										   ).select_related("child", "officiant_obj"):
+		items.append((f"Dedication of {d.child}", d.dedication_date, d.officiant_obj, reverse("admin_dedication_review", args=[d.id])))
+	for w in Wedding.objects.filter(status=SacramentStatus.SCHEDULED, held_confirmed_at__isnull=False
+								   ).select_related("groom", "bride", "officiant_obj"):
+		items.append((f"Wedding of {w.groom} & {w.bride}", w.wedding_date, w.officiant_obj, reverse("admin_wedding_review", args=[w.id])))
+	items.sort(key=lambda row: row[1] or date_type.max)
+	return [{"title": t, "date": d, "officiant": o, "url": u} for t, d, o, u in items]

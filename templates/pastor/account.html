@@ -105,7 +105,7 @@
         <div class="pr-modal-body">
           <div class="row g-3">
             <div class="col-md-6"><label class="pr-label" for="pastorUsername">Username</label><input id="pastorUsername" type="text" name="username" class="pr-input" value="{{ user.username }}" required></div>
-            <div class="col-md-6"><label class="pr-label" for="pastorEmail">Email</label><input id="pastorEmail" type="email" name="email" class="pr-input" value="{{ user.email|default:'' }}" required></div>
+            <div class="col-md-6"><label class="pr-label" for="pastorEmail">Email</label><input id="pastorEmail" type="email" name="email" class="pr-input" value="{{ user.email|default:'' }}" required data-contact-owner="me"></div>
           </div>
           <p class="mt-2 mb-0" style="font-size:0.8rem;color:#718096;">Service and counselling notices are sent to this email.</p>
         </div>
@@ -182,7 +182,7 @@
             </div>
             <div class="col-lg-8">
               <div class="row g-3">
-                <div class="col-md-6"><label class="pr-label" for="pastorPhone">Phone</label><input id="pastorPhone" type="text" name="phone" class="pr-input" value="{{ officiant.phone }}"></div>
+                <div class="col-md-6"><label class="pr-label" for="pastorPhone">Phone</label><input id="pastorPhone" type="text" name="phone" class="pr-input" value="{{ officiant.phone }}" data-contact-owner="me"></div>
                 <div class="col-12"><label class="pr-label" for="pastorAddress">Address</label><textarea id="pastorAddress" name="address" class="pr-input" rows="3" style="resize:vertical;">{{ officiant.address }}</textarea></div>
               </div>
             </div>

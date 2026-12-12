@@ -93,7 +93,7 @@
     <div class="pg-section-title mb-2">3. Login details</div>
     <div class="row g-3">
       <div class="col-md-6"><label class="pg-label">Username</label><input name="username" class="pg-input" value="{{ form_data.username|default:'' }}" required></div>
-      <div class="col-md-6"><label class="pg-label">Email <span id="emailHint">(optional)</span></label><input id="emailInput" type="email" name="email" class="pg-input" value="{{ form_data.email|default:'' }}"></div>
+      <div class="col-md-6"><label class="pg-label">Email <span id="emailHint">(optional)</span></label><input id="emailInput" type="email" name="email" class="pg-input" data-contact-owner-fields="person_id:person,officiant_id:officiant" value="{{ form_data.email|default:'' }}"></div>
       <div class="col-md-6"><label class="pg-label">Temporary password</label><input type="password" name="password" class="pg-input" autocomplete="new-password" required></div>
       <div class="col-md-6"><label class="pg-label">Confirm password</label><input type="password" name="confirm_password" class="pg-input" autocomplete="new-password" required></div>
     </div>

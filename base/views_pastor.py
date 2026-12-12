@@ -1,6 +1,6 @@
 """
 Pastor portal: a pastor (an Officiant with a login) sees their schedule, marks the dates they are
-away, declines assignments, marks baptism preparation done and runs pre-marital counselling.
+away, accepts or declines assignments and runs pre-marital counselling.
 Approving, scheduling, completing and certificates stay with church staff.
 """
 import calendar
@@ -26,6 +26,7 @@ from .models import (
 	ActivityLog, BabyDedication, Baptism, BaptismStatusHistory, CounsellingSession, DedicationStatusHistory,
 	MemberNotification, OfficiantUnavailability, SacramentStatus, Wedding, WeddingStatusHistory,
 )
+from .models import age_on
 from .services.officiants import assignments_for, check_officiant
 
 DECLINABLE = {
@@ -35,13 +36,7 @@ DECLINABLE = {
 }
 OPEN_WEDDING = {SacramentStatus.APPROVED, SacramentStatus.SCHEDULED}
 REVIEW_URL_NAMES = {"baptism": "admin_baptism_review", "dedication": "admin_dedication_review", "wedding": "admin_wedding_review"}
-
-
-def _my_candidates(officiant):
-	"""Pending baptism candidates the church office asked this pastor to prepare."""
-	return Baptism.objects.filter(
-		status=SacramentStatus.PENDING, preparation_completed=False, preparation_pastor=officiant,
-	)
+DATE_FIELDS = {"baptism": "baptism_date", "dedication": "dedication_date", "wedding": "wedding_date"}
 
 
 def _parse_date(value):
@@ -79,6 +74,15 @@ def _counselling_alerts(officiant, today):
 	return alerts
 
 
+def _reply_alerts(officiant, today):
+	"""Upcoming services assigned to this pastor that they have not accepted or declined yet."""
+	return [
+		{"text": f"{item.title} on {item.date:%d %b}: please accept or decline.", "url": reverse("pastor_schedule")}
+		for item in assignments_for(officiant, today, None, kinds={"baptism", "dedication", "wedding"})
+		if item.awaiting_reply
+	]
+
+
 @login_required
 @pastor_required
 def pastor_dashboard(request):
@@ -94,9 +98,12 @@ def pastor_dashboard(request):
 		"today_items": [i for i in week if i.date == today],
 		"week_items": [i for i in week if i.date != today],
 		"month_counts": counts,
-		"alerts": _counselling_alerts(officiant, today),
+		"alerts": _reply_alerts(officiant, today) + _counselling_alerts(officiant, today),
+		"to_confirm": [
+			item for item in assignments_for(officiant, None, today, kinds={"baptism", "dedication", "wedding"})
+			if item.can_mark_held
+		],
 		"next_away": officiant.unavailability.filter(end_date__gte=today).first(),
-		"pending_preparation": _my_candidates(officiant).count(),
 	})
 
 
@@ -143,8 +150,63 @@ def pastor_day_sheet(request, day):
 
 
 # ---------------------------------------------------------------------------
-# Declining an assignment
+# Accepting or declining an assignment, and confirming it took place
 # ---------------------------------------------------------------------------
+
+@login_required
+@pastor_required
+def pastor_mark_held(request, kind, pk):
+	"""The officiant confirms the service took place; the church office then records it in the register."""
+	if request.method != "POST" or kind not in DECLINABLE:
+		raise Http404
+	model, history_model, _ = DECLINABLE[kind]
+	record = get_object_or_404(model, id=pk, officiant_obj=request.officiant)
+	day = getattr(record, DATE_FIELDS[kind])
+	if record.status != SacramentStatus.SCHEDULED or day is None:
+		messages.error(request, "Only a scheduled service can be confirmed.")
+		return redirect("pastor_dashboard")
+	if day > timezone.localdate():
+		messages.error(request, "You can confirm a service only on or after its date.")
+		return redirect("pastor_dashboard")
+	if record.held_confirmed_at:
+		messages.info(request, "You have already confirmed this service.")
+		return redirect("pastor_dashboard")
+	note = request.POST.get("note", "").strip()[:1000]
+	now = timezone.now()
+	record.held_confirmed_at = now
+	record.held_note = note
+	fields = ["held_confirmed_at", "held_note", "updated_at"]
+	if not record.officiant_confirmed_at:
+		record.officiant_confirmed_at = now  # serving it is accepting it
+		fields.append("officiant_confirmed_at")
+	record.save(update_fields=fields)
+	history_model.record(record, request.user, "officiant_held", record.status,
+						 f"{request.officiant} confirmed it took place." + (f" Note: {note}" if note else ""))
+	log(request.user, "update", ActivityLog.CAT_SYSTEM, f"{request.officiant} confirmed {record} took place.")
+	messages.success(request, "Thank you. The church office will now record it in the register.")
+	return redirect("pastor_dashboard")
+
+
+@login_required
+@pastor_required
+def pastor_accept(request, kind, pk):
+	if request.method != "POST" or kind not in DECLINABLE:
+		raise Http404
+	model, history_model, open_statuses = DECLINABLE[kind]
+	record = get_object_or_404(model, id=pk, officiant_obj=request.officiant)
+	if record.status not in open_statuses:
+		messages.error(request, "This service can no longer be accepted.")
+		return redirect("pastor_schedule")
+	if record.officiant_confirmed_at:
+		messages.info(request, "You have already accepted this service.")
+		return redirect("pastor_schedule")
+	record.officiant_confirmed_at = timezone.now()
+	record.save(update_fields=["officiant_confirmed_at", "updated_at"])
+	history_model.record(record, request.user, "officiant_accepted", record.status, f"Accepted by {request.officiant}.")
+	log(request.user, "accept", ActivityLog.CAT_SYSTEM, f"{request.officiant} accepted {record}.")
+	messages.success(request, "Thank you. The church office can see you have accepted this service.")
+	return redirect("pastor_schedule")
+
 
 @login_required
 @pastor_required
@@ -160,10 +222,23 @@ def pastor_decline(request, kind, pk):
 	if len(reason) < 3:
 		messages.error(request, "Give the reason you cannot officiate, so the church can plan.")
 		return redirect("pastor_schedule")
-	record.officiant_obj = None
-	record.officiant = ""
-	record.save(update_fields=["officiant_obj", "officiant", "updated_at"])
-	history_model.record(record, request.user, "officiant_declined", record.status, f"{request.officiant}: {reason}")
+	day = getattr(record, DATE_FIELDS[kind])
+	with transaction.atomic():
+		record.officiant_obj = None
+		record.officiant = ""
+		record.save(update_fields=["officiant_obj", "officiant", "updated_at"])
+		history_model.record(record, request.user, "officiant_declined", record.status, f"{request.officiant}: {reason}")
+		# The pastor said they cannot serve that day, so mark them unavailable for it:
+		# the church office cannot hand them another service on the same day by mistake.
+		blocked_day = False
+		if day and not OfficiantUnavailability.objects.filter(
+			officiant=request.officiant, start_date__lte=day, end_date__gte=day,
+		).exists():
+			OfficiantUnavailability.objects.create(
+				officiant=request.officiant, start_date=day, end_date=day,
+				reason=reason[:200],
+			)
+			blocked_day = True
 	log(request.user, "decline", ActivityLog.CAT_SYSTEM,
 		f"{request.officiant} declined {record}. Reason: {reason}. A new officiant is needed.")
 	notifications.notify_admin_officiant_declined(
@@ -171,6 +246,11 @@ def pastor_decline(request, kind, pk):
 		request.build_absolute_uri(reverse(REVIEW_URL_NAMES[kind], args=[record.id])),
 	)
 	messages.success(request, "You have declined this service. The church office has been told to find another officiant.")
+	if blocked_day:
+		messages.info(
+			request,
+			f"You are now marked unavailable on {day:%d %B %Y}. Remove it under Availability if you can serve after all.",
+		)
 	return redirect("pastor_schedule")
 
 
@@ -228,33 +308,6 @@ def pastor_availability_delete(request, period_id):
 
 
 # ---------------------------------------------------------------------------
-# Pastoral tasks: baptism preparation
-# ---------------------------------------------------------------------------
-
-@login_required
-@pastor_required
-def pastor_tasks(request):
-	if request.method == "POST":
-		try:
-			baptism = _my_candidates(request.officiant).get(id=request.POST.get("baptism_id"))
-		except (Baptism.DoesNotExist, ValueError, ValidationError):
-			raise Http404
-		if not baptism.preparation_completed:
-			baptism.preparation_completed = True
-			baptism.save(update_fields=["preparation_completed", "updated_at"])
-			BaptismStatusHistory.record(baptism, request.user, "preparation_done", baptism.status,
-										f"Preparation confirmed by {request.officiant}.")
-			log(request.user, "update", ActivityLog.CAT_BAPTISM,
-				f"{request.officiant} confirmed baptism preparation for {baptism.person}. Ready for approval.")
-			messages.success(request, f"Preparation recorded for {baptism.person}. Staff can now approve the request.")
-		return redirect("pastor_tasks")
-	return render(request, "pastor/tasks.html", {
-		"officiant": request.officiant,
-		"baptisms": _my_candidates(request.officiant).select_related("person").order_by("request_date"),
-	})
-
-
-# ---------------------------------------------------------------------------
 # Pre-marital counselling
 # ---------------------------------------------------------------------------
 
@@ -275,7 +328,30 @@ def pastor_counselling(request):
 			"next": next((s for s in sessions if s.status == CounsellingSession.SCHEDULED
 						  and s.date >= timezone.localdate()), None),
 		})
+	for row in rows:
+		row["couple"] = _couple_details(row["wedding"])
 	return render(request, "pastor/counselling.html", {"officiant": officiant, "rows": rows})
+
+
+def _couple_details(wedding):
+	"""Contact details and ages of the couple, for the counselling pastor's pop-up."""
+	today = timezone.localdate()
+	details = []
+	for role, person, church in (("Groom", wedding.groom, wedding.groom_church_name),
+								 ("Bride", wedding.bride, wedding.bride_church_name)):
+		details.append({
+			"role": role, "person": person, "age": age_on(person, today),
+			"age_at_wedding": age_on(person, wedding.wedding_date) if wedding.wedding_date else None,
+			"church": "Member of this church" if person.is_member else (church or "Not given"),
+		})
+	return details
+
+
+def _my_counselling_wedding(officiant, wedding_id):
+	wedding = get_object_or_404(Wedding.objects.select_related("groom", "bride"), id=wedding_id)
+	if wedding.counselling_pastor_id != officiant.id:
+		raise Http404
+	return wedding
 
 
 def _session_message(session, verb):
@@ -295,9 +371,7 @@ def _tell_couple(session, verb):
 @pastor_required
 def pastor_counselling_couple(request, wedding_id):
 	officiant = request.officiant
-	wedding = get_object_or_404(Wedding.objects.select_related("groom", "bride"), id=wedding_id)
-	if wedding.counselling_pastor_id != officiant.id:
-		raise Http404
+	wedding = _my_counselling_wedding(officiant, wedding_id)
 	here = redirect("pastor_counselling_couple", wedding_id=wedding.id)
 	is_open = wedding.status in OPEN_WEDDING
 
@@ -416,7 +490,90 @@ def pastor_counselling_couple(request, wedding_id):
 		"is_open": is_open,
 		"today": timezone.localdate(),
 		"can_sign_off": sessions.filter(status=CounsellingSession.HELD, groom_attended=True, bride_attended=True).exists(),
+		"couple": _couple_details(wedding),
 	})
+
+
+@login_required
+@pastor_required
+def pastor_counselling_session(request, session_id):
+	"""One counselling session: start it, take notes, record who came, then mark it done or missed."""
+	officiant = request.officiant
+	session = get_object_or_404(CounsellingSession.objects.select_related("wedding"), id=session_id)
+	wedding = _my_counselling_wedding(officiant, session.wedding_id)
+	here = redirect("pastor_counselling_session", session_id=session.id)
+	today = timezone.localdate()
+	is_open = wedding.status in OPEN_WEDDING
+	# Like a class: the session is live once the pastor opens it, whatever time it was booked for.
+	can_work = is_open and session.status != CounsellingSession.CANCELLED and (
+		session.started_at is not None or session.status != CounsellingSession.SCHEDULED
+	)
+
+	if request.method == "POST":
+		action = request.POST.get("action", "")
+		if not is_open:
+			messages.error(request, "This wedding is no longer open, so its counselling record cannot be changed.")
+			return here
+		if session.status == CounsellingSession.CANCELLED:
+			messages.error(request, "This session was cancelled.")
+			return here
+		if action == "start":
+			if session.status == CounsellingSession.SCHEDULED and not session.started_at:
+				# Opening only records when it started; the booked date and time stay as the pastor set them.
+				session.started_at = timezone.now()
+				session.save(update_fields=["started_at", "updated_at"])
+				WeddingStatusHistory.record(wedding, request.user, "counselling_started", wedding.status,
+											f"Opened {timezone.localtime(session.started_at):%d %b %Y %H:%M}")
+				messages.success(request, "Session started. Take your notes below and mark it done at the end.")
+			return here
+
+		if session.status == CounsellingSession.SCHEDULED and not session.started_at:
+			messages.error(request, "Open the session first.")
+			return here
+
+		if action in ("save", "done", "missed"):
+			groom_attended = request.POST.get("groom_attended") == "on"
+			bride_attended = request.POST.get("bride_attended") == "on"
+			if action == "done" and not (groom_attended or bride_attended):
+				messages.error(request, "Tick who attended. If nobody came, mark the session as missed.")
+				return here
+			session.notes = request.POST.get("notes", "").strip()
+			if action == "missed":
+				session.status = CounsellingSession.MISSED
+				session.groom_attended = session.bride_attended = False
+			else:
+				session.groom_attended, session.bride_attended = groom_attended, bride_attended
+				if action == "done":
+					session.status = CounsellingSession.HELD
+			if session.started_at is None and action != "save":
+				session.started_at = timezone.now()
+			session.save()
+			if action == "save":
+				messages.success(request, "Notes saved.")
+				return here
+			WeddingStatusHistory.record(
+				wedding, request.user, f"counselling_{'held' if action == 'done' else 'missed'}", wedding.status,
+				f"{session.date:%d %b %Y}",
+			)
+			messages.success(request, "Session marked as done." if action == "done" else "Session marked as missed.")
+			return redirect("pastor_counselling_couple", wedding_id=wedding.id)
+
+		messages.error(request, "Invalid action.")
+		return here
+
+	earlier = wedding.counselling_sessions.exclude(id=session.id).filter(
+		status__in=[CounsellingSession.HELD, CounsellingSession.MISSED], date__lte=session.date,
+	).order_by("-date", "-time")
+	return render(request, "pastor/counselling_session.html", {
+		"officiant": officiant,
+		"wedding": wedding,
+		"session": session,
+		"earlier": earlier,
+		"couple": _couple_details(wedding),
+		"is_open": is_open,
+		"can_work": can_work,
+	})
+
 
 
 # ---------------------------------------------------------------------------
@@ -507,12 +664,13 @@ def pastor_account(request):
 			return here
 
 		if action == "contact":
+			from .services.contacts import contact_error
 			from .views import _validate_phone
 
 			phone = request.POST.get("phone", "").strip()
 			address = request.POST.get("address", "").strip()
 			photo = request.FILES.get("profile_photo")
-			error = _validate_phone(phone)
+			error = _validate_phone(phone) or contact_error(phone=phone, officiant=officiant)
 			if not error and photo:
 				if not getattr(photo, "content_type", "").startswith("image/"):
 					error = "Profile picture must be an image file."

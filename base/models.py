@@ -224,6 +224,48 @@ class ProtectedSacramentModel(UUIDTimestampModel):
 		raise ValidationError("Historical sacramental records cannot be deleted.")
 
 
+class OfficiantReplyMixin:
+	"""
+	Tracks whether the assigned officiant has accepted the service. `officiant_confirmed_at` is cleared
+	whenever the officiant or the date changes, so the pastor always accepts the service as it now stands.
+	"""
+	OFFICIANT_REPLY_STATUSES = (SacramentStatus.SCHEDULED,)
+	SERVICE_DATE_FIELD = None  # set by each model
+
+	def _reply_key(self):
+		fields = ("officiant_obj_id", self.SERVICE_DATE_FIELD)
+		if any(f not in self.__dict__ for f in fields):
+			return None  # deferred field: cannot tell what changed
+		return tuple(self.__dict__[f] for f in fields)
+
+	def __init__(self, *args, **kwargs):
+		super().__init__(*args, **kwargs)
+		self._loaded_reply_key = self._reply_key()
+
+	def save(self, *args, **kwargs):
+		loaded, current = getattr(self, "_loaded_reply_key", None), self._reply_key()
+		if (loaded is not None and current is not None and loaded != current
+				and (self.officiant_confirmed_at or self.held_confirmed_at)):
+			# A new officiant or date: the earlier acceptance and "service held" no longer apply.
+			self.officiant_confirmed_at = None
+			self.held_confirmed_at = None
+			self.held_note = ""
+			if kwargs.get("update_fields") is not None:
+				kwargs["update_fields"] = list(kwargs["update_fields"]) + [
+					"officiant_confirmed_at", "held_confirmed_at", "held_note",
+				]
+		super().save(*args, **kwargs)
+		self._loaded_reply_key = self._reply_key()
+
+	@property
+	def awaiting_officiant_reply(self):
+		"""An officiant is assigned to an open service but has not accepted it yet."""
+		return (
+			bool(self.officiant_obj_id) and not self.officiant_confirmed_at
+			and self.status in self.OFFICIANT_REPLY_STATUSES
+		)
+
+
 class BlackoutDate(UUIDTimestampModel):
 	"""Dates blocked off for sacraments (holidays, maintenance, etc.)"""
 	ACTIVITY_BAPTISM = "Baptism"
@@ -292,7 +334,8 @@ class ServiceRequestConfig(UUIDTimestampModel):
 		return f"{self.activity_type}: {'Open' if self.is_open else 'Closed'}"
 
 
-class Baptism(ProtectedSacramentModel):
+class Baptism(OfficiantReplyMixin, ProtectedSacramentModel):
+	SERVICE_DATE_FIELD = "baptism_date"
 	MINIMUM_AGE = 12  # Baptism is for people 12 years old or older.
 
 	person = models.OneToOneField(Person, on_delete=models.PROTECT, related_name="baptism")
@@ -304,13 +347,12 @@ class Baptism(ProtectedSacramentModel):
 	officiant_obj = models.ForeignKey(
 		Officiant, on_delete=models.SET_NULL, null=True, blank=True, related_name="baptisms",
 	)
+	officiant_confirmed_at = models.DateTimeField(null=True, blank=True)  # when the officiant accepted
+	held_confirmed_at = models.DateTimeField(null=True, blank=True)  # when the officiant confirmed it took place
+	held_note = models.TextField(blank=True)  # the officiant's note on the service
 	location = models.CharField(max_length=200, blank=True)
 	witnesses = models.TextField(blank=True, help_text="Witnesses / sponsors, one per line.")
 	preparation_completed = models.BooleanField(default=False)
-	# The pastor who prepares the candidate; only they see the candidate in the pastor portal.
-	preparation_pastor = models.ForeignKey(
-		Officiant, on_delete=models.SET_NULL, null=True, blank=True, related_name="preparation_baptisms",
-	)
 	register_number = models.CharField(max_length=30, unique=True, null=True, blank=True)
 	admin_comment = models.TextField(blank=True)
 	certificate_generated = models.BooleanField(default=False)
@@ -380,12 +422,13 @@ class BaptismStatusHistory(UUIDTimestampModel):
 		)
 
 
-class BabyDedication(ProtectedSacramentModel):
+class BabyDedication(OfficiantReplyMixin, ProtectedSacramentModel):
 	"""
 	A child dedicated to God before the congregation. The church sets the date.
 	Lifecycle: Pending -> Approved -> Scheduled -> Completed, or Rejected / Cancelled.
 	A dedication normally names both parents; a single parent is allowed when a reason is given.
 	"""
+	SERVICE_DATE_FIELD = "dedication_date"
 	MAX_CHILD_AGE = 4  # Children are dedicated at 4 years old or younger.
 
 	child = models.ForeignKey(Person, on_delete=models.PROTECT, related_name="child_dedications")
@@ -405,6 +448,9 @@ class BabyDedication(ProtectedSacramentModel):
 	officiant_obj = models.ForeignKey(
 		Officiant, on_delete=models.SET_NULL, null=True, blank=True, related_name="dedications",
 	)
+	officiant_confirmed_at = models.DateTimeField(null=True, blank=True)  # when the officiant accepted
+	held_confirmed_at = models.DateTimeField(null=True, blank=True)  # when the officiant confirmed it took place
+	held_note = models.TextField(blank=True)  # the officiant's note on the service
 	register_number = models.CharField(max_length=20, unique=True, null=True, blank=True)
 	admin_comment = models.TextField(blank=True)
 	certificate_generated = models.BooleanField(default=False)
@@ -478,12 +524,14 @@ class DedicationStatusHistory(UUIDTimestampModel):
 		)
 
 
-class Wedding(ProtectedSacramentModel):
+class Wedding(OfficiantReplyMixin, ProtectedSacramentModel):
 	"""
 	A church wedding. Created when a member's WeddingRequest is approved, or directly by an admin.
 	Lifecycle: Approved -> Scheduled -> Married, or Cancelled. A marriage can later be resolved
 	(divorced / annulled), which ends it without changing its history.
 	"""
+	OFFICIANT_REPLY_STATUSES = (SacramentStatus.APPROVED, SacramentStatus.SCHEDULED)
+	SERVICE_DATE_FIELD = "wedding_date"
 	RESOLUTION_DIVORCED = "Divorced"
 	RESOLUTION_ANNULLED = "Annulled"
 	RESOLUTION_CHOICES = (
@@ -506,13 +554,16 @@ class Wedding(ProtectedSacramentModel):
 	officiant_obj = models.ForeignKey(
 		Officiant, on_delete=models.SET_NULL, null=True, blank=True, related_name="weddings",
 	)
+	officiant_confirmed_at = models.DateTimeField(null=True, blank=True)  # when the officiant accepted
+	held_confirmed_at = models.DateTimeField(null=True, blank=True)  # when the officiant confirmed it took place
+	held_note = models.TextField(blank=True)  # the officiant's note on the service
 	witnesses = models.TextField(blank=True, help_text="Witnesses, one per line.")
 	counselling_completed = models.BooleanField(default=False)
 	counselling_pastor = models.ForeignKey(
 		Officiant, on_delete=models.SET_NULL, null=True, blank=True, related_name="counselling_weddings",
 	)
 	civil_marriage_date = models.DateField(null=True, blank=True)
-	civil_marriage_number = models.CharField(max_length=60, blank=True)
+	civil_marriage_certificate = models.FileField(upload_to="civil_marriage_certificates/", blank=True)
 	register_number = models.CharField(max_length=30, unique=True, null=True, blank=True)
 	couple_photo = models.ImageField(upload_to="wedding_photos/", blank=True, verbose_name="Couple Photo")
 	groom_health_document = models.FileField(upload_to="wedding_health_documents/", blank=True)
@@ -540,7 +591,7 @@ class Wedding(ProtectedSacramentModel):
 
 	@property
 	def civil_marriage_recorded(self):
-		return bool(self.civil_marriage_date and self.civil_marriage_number)
+		return bool(self.civil_marriage_date and self.civil_marriage_certificate)
 
 	def _next_register_number(self):
 		year = (self.wedding_date or timezone.localdate()).year
@@ -613,6 +664,7 @@ class CounsellingSession(UUIDTimestampModel):
 	groom_attended = models.BooleanField(default=False)
 	bride_attended = models.BooleanField(default=False)
 	notes = models.TextField(blank=True)  # Private to the counselling pastor.
+	started_at = models.DateTimeField(null=True, blank=True)  # when the pastor opened the session
 
 	class Meta:
 		ordering = ["date", "time"]

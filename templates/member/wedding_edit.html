@@ -112,12 +112,11 @@
       </div>
       <div class="col-md-4">
         <label class="pg-label">Gender</label>
-        <select name="partner_gender" class="pg-select">
-          <option value="">Select</option>
-          <option value="Male" {% if d.gender == 'Male' %}selected{% endif %}>Male</option>
-          <option value="Female" {% if d.gender == 'Female' %}selected{% endif %}>Female</option>
-          <option value="Other" {% if d.gender == 'Other' %}selected{% endif %}>Other</option>
-        </select>
+        {% if wrequest.submitter_role == 'groom' %}
+        <select name="partner_gender" class="pg-select"><option value="Female" selected>Female</option></select>
+        {% else %}
+        <select name="partner_gender" class="pg-select"><option value="Male" selected>Male</option></select>
+        {% endif %}
       </div>
       <div class="col-md-4">
         <label class="pg-label">Date of Birth</label>
@@ -125,11 +124,11 @@
       </div>
       <div class="col-md-4">
         <label class="pg-label">Phone</label>
-        <input name="partner_phone" class="pg-input" value="{{ d.phone|default:'' }}">
+        <input name="partner_phone" class="pg-input" value="{{ d.phone|default:'' }}"{% if wrequest.partner_id %} data-contact-owner="person:{{ wrequest.partner_id }}"{% endif %}>
       </div>
       <div class="col-md-4">
         <label class="pg-label">Email</label>
-        <input type="email" name="partner_email" class="pg-input" value="{{ d.email|default:'' }}">
+        <input type="email" name="partner_email" class="pg-input" value="{{ d.email|default:'' }}"{% if wrequest.partner_id %} data-contact-owner="person:{{ wrequest.partner_id }}"{% endif %}>
       </div>
       <div class="col-md-6">
         <label class="pg-label">Current Church</label>

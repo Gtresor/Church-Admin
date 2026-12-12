@@ -219,6 +219,44 @@
 </div>
 {% endif %}
 
+{% if ready_to_record %}
+<!-- ── Services the officiant confirmed, waiting to be recorded ──────────── -->
+<div class="pg-card mb-4" style="border-left:4px solid #10b981;">
+  <div class="pg-section-title">
+    Ready to record
+    <span class="pg-status-badge pg-status-approved ms-auto" style="font-size:0.72rem;padding:0.2rem 0.6rem;">{{ ready_to_record|length }}</span>
+  </div>
+  <p style="font-size:0.85rem;color:#718096;">The officiating pastor confirmed these took place. Open each one and mark it completed (or married) to enter it in the register.</p>
+  <ul class="list-unstyled mb-0">
+    {% for item in ready_to_record %}
+    <li class="d-flex justify-content-between align-items-center py-2" style="border-bottom:1px solid #eef2f7;">
+      <span><strong>{{ item.title }}</strong> &middot; {{ item.date|date:"D d M Y" }} &middot; {{ item.officiant }}</span>
+      <a href="{{ item.url }}" class="pg-btn-outline pg-btn-sm">Record</a>
+    </li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+
+{% if awaiting_reply %}
+<!-- ── Services the assigned pastor has not accepted yet ─────────────────── -->
+<div class="pg-card mb-4" style="border-left:4px solid #667eea;">
+  <div class="pg-section-title">
+    Waiting for the pastor's reply
+    <span class="pg-status-badge pg-status-pending ms-auto" style="font-size:0.72rem;padding:0.2rem 0.6rem;">{{ awaiting_reply|length }}</span>
+  </div>
+  <p style="font-size:0.85rem;color:#718096;">A pastor has been assigned but has not accepted yet. Follow up if the date is close.</p>
+  <ul class="list-unstyled mb-0">
+    {% for item in awaiting_reply %}
+    <li class="d-flex justify-content-between align-items-center py-2" style="border-bottom:1px solid #eef2f7;">
+      <span><strong>{{ item.title }}</strong> &middot; {{ item.date|date:"D d M Y"|default:"no date" }} &middot; {{ item.officiant }}</span>
+      <a href="{{ item.url }}" class="pg-btn-outline pg-btn-sm">Open</a>
+    </li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+
 <!-- ── Action Required + Upcoming Services ───────────────────────────────── -->
 <div class="row g-3 mb-4">
 

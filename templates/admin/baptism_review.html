@@ -293,11 +293,11 @@
         <div class="row g-3">
           <div class="col-6"><div class="br-field-group"><span class="br-label">Request Date</span><span class="br-value">{{ item.request_date|date:'M d, Y' }}</span></div></div>
           <div class="col-6"><div class="br-field-group"><span class="br-label">Baptism Date</span><span class="br-value">{{ item.baptism_date|date:'M d, Y'|default:'Not set' }}</span></div></div>
-          <div class="col-6"><div class="br-field-group"><span class="br-label">Officiant</span><span class="br-value">{{ item.officiant_display|default:'Not assigned' }}</span></div></div>
+          <div class="col-6"><div class="br-field-group"><span class="br-label">Officiant</span><span class="br-value">{{ item.officiant_display|default:'Not assigned' }}{% if item.officiant_obj_id and item.awaiting_officiant_reply %} <span class="pg-status-badge pg-status-pending" style="font-size:0.7rem;">Awaiting reply</span>{% elif item.officiant_obj_id and item.officiant_confirmed_at %} <span class="pg-status-badge pg-status-approved" style="font-size:0.7rem;" title="Accepted {{ item.officiant_confirmed_at|date:'d M Y H:i' }}">Accepted</span>{% endif %}</span>{% if item.held_confirmed_at %}<div style="font-size:0.8rem;color:#15803d;margin-top:0.2rem;">Pastor confirmed it took place on {{ item.held_confirmed_at|date:'d M Y' }}{% if item.held_note %}: “{{ item.held_note }}”{% endif %}</div>{% endif %}</div></div>
           <div class="col-6"><div class="br-field-group"><span class="br-label">Slot</span><span class="br-value">{{ item.available_slot.date|date:'M d, Y'|default:'None' }}{% if item.available_slot.time %} at {{ item.available_slot.time|time:'H:i' }}{% endif %}</span></div></div>
           <div class="col-6"><div class="br-field-group"><span class="br-label">Location</span><span class="br-value">{{ item.location|default:'-' }}</span></div></div>
           <div class="col-6"><div class="br-field-group"><span class="br-label">Register No.</span><span class="br-value">{{ item.register_number|default:'Assigned on completion' }}</span></div></div>
-          <div class="col-6"><div class="br-field-group"><span class="br-label">Preparation</span><span class="br-value">{% if item.preparation_completed %}Completed{% else %}Not completed{% endif %}{% if item.preparation_pastor %} &middot; {{ item.preparation_pastor }}{% endif %}</span></div></div>
+          <div class="col-6"><div class="br-field-group"><span class="br-label">Preparation</span><span class="br-value">{% if item.preparation_completed %}Completed{% else %}Not completed{% endif %}</span></div></div>
           <div class="col-6"><div class="br-field-group"><span class="br-label">Witnesses / Sponsors</span><span class="br-value" style="font-size:0.85rem;">{{ item.witnesses|linebreaksbr|default:'-' }}</span></div></div>
         </div>
         {% if item.admin_comment %}
@@ -327,14 +327,6 @@
             <input class="form-check-input" type="checkbox" name="preparation_completed" id="baptismPrep" {% if item.preparation_completed %}checked{% endif %}>
             <label class="form-check-label" for="baptismPrep">Baptism preparation completed (classes attended / testimony given)</label>
           </div>
-          <label class="br-label mt-3" for="preparationPastor">Preparing pastor</label>
-          <select id="preparationPastor" name="preparation_pastor_id" class="br-select">
-            <option value="">— None (staff record preparation) —</option>
-            {% for officiant in officiants %}
-            <option value="{{ officiant.id }}" {% if item.preparation_pastor_id == officiant.id %}selected{% endif %}>{{ officiant }}</option>
-            {% endfor %}
-          </select>
-          <div style="font-size:0.78rem;color:#718096;margin-top:0.25rem;">This pastor sees the candidate under Pastoral Tasks and confirms preparation there.</div>
         </div>
         <div class="col-md-6">
           <label class="br-label" for="baptismWitnesses">Witnesses / Sponsors (one per line)</label>
@@ -497,7 +489,7 @@
   </div>
 
   <!-- Certificate Section -->
-  {% if item.status == 'Scheduled' or item.status == 'Completed' %}
+  {% if item.status != 'Rejected' and item.status != 'Cancelled' %}
   <div class="br-card-sm">
     <div class="br-section-title">
       <svg class="br-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#667eea" stroke-width="2">
@@ -506,8 +498,8 @@
       Certificate
     </div>
     <p style="color:#718096;font-size:0.85rem;margin-bottom:1rem;">Generate, preview, or download the baptism certificate.</p>
+    {% include 'partials/certificate_gaps.html' %}
     <div class="d-flex gap-3 flex-wrap align-items-end">
-      {% if baptism_date_reached %}
       <form method="post" action="{% url 'admin_generate_baptism_certificate' item.id %}" style="display:inline;">
         {% csrf_token %}
         <button class="br-btn-primary" type="submit">
@@ -515,9 +507,6 @@
           {% if latest_certificate %}Regenerate{% else %}Generate{% endif %}
         </button>
       </form>
-      {% else %}
-      <span style="font-size:0.85rem;color:#718096;">The certificate can be issued from {{ item.baptism_date|date:"d M Y" }}.</span>
-      {% endif %}
       <form method="post" action="{% url 'admin_preview_baptism_certificate' item.id %}" target="_blank" style="display:inline;">
         {% csrf_token %}
         <button class="br-btn-outline" type="submit">
