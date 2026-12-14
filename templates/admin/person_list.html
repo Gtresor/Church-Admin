@@ -123,6 +123,8 @@
   .pl-type-kid { background: #fff7ed; color: #9a3412; }
   .pl-type-other { background: #f5f3ff; color: #5b21b6; }
   .pl-empty { text-align: center; color: #a0aec0; padding: 2.5rem 0; font-size: 0.9rem; }
+  .pl-btn-delete { color:#c53030 !important; }
+  .pl-btn-delete:hover { border-color:#fc8181 !important; background:#fff5f5 !important; }
 </style>
 
 <div class="pl-page">
@@ -211,13 +213,14 @@
                 <span class="pl-type-badge pl-type-other">Other</span>
               {% endif %}
             </td>
-            <td style="font-size:0.88rem;">{{ person.phone|default:"—" }}</td>
+            <td style="font-size:0.88rem;">{{ person.phone|phone|default:"—" }}</td>
             <td style="font-size:0.88rem;">{{ person.email|default:"—" }}</td>
             <td style="font-size:0.85rem;color:#718096;">{{ person.created_at|date:"d M Y" }}</td>
             <td>
               <div class="d-flex gap-2">
                 <a href="{% url 'admin_person_detail' person.id %}" class="pl-btn-outline">View</a>
                 <a href="{% url 'admin_person_edit' person.id %}" class="pl-btn-outline">Edit</a>
+                <a href="{% url 'admin_delete_review' 'person' person.id %}" class="pl-btn-outline pl-btn-delete" title="Check what would be removed, then delete">Delete</a>
               </div>
             </td>
           </tr>

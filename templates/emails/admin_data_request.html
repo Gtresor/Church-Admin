@@ -1,0 +1,12 @@
+{% extends "emails/_base.html" %}
+{% block body %}
+<p style="font-size:15px;margin:0 0 8px 0;">Data protection request</p>
+<p style="font-size:14px;color:#4a5568;line-height:1.6;margin:0 0 16px 0;">
+  <strong>{{ name }}</strong> asked the church office to <strong>{{ what }}</strong> their personal data.
+</p>
+<div style="background:#f8faff;border:1px solid #e2e8f0;border-radius:8px;padding:16px 20px;margin:0 0 20px 0;font-size:14px;color:#1a202c;white-space:pre-wrap;">{{ details }}</div>
+<p style="font-size:13px;color:#718096;line-height:1.6;margin:0;">
+  Please reply to the member without undue delay. Records of completed baptisms, dedications and marriages are
+  church registers: correct mistakes in them, but they are kept even when other data is deleted.
+</p>
+{% endblock %}

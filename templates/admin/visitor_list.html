@@ -58,7 +58,7 @@
           <td>
             <a href="{% url 'admin_person_detail' visitor.id %}" style="color:#667eea;font-weight:600;">{{ visitor }}</a>
           </td>
-          <td>{{ visitor.phone|default:"—" }}</td>
+          <td>{{ visitor.phone|phone|default:"—" }}</td>
           <td>{{ visitor.email|default:"—" }}</td>
           <td>{{ visitor.first_visit_date|date:"M d, Y"|default:"—" }}</td>
           <td>

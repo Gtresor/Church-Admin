@@ -134,6 +134,36 @@
   </div>
 
   <div class="col">
+    <a href="{% url 'admin_baptism_list' %}?status=Completed" class="text-decoration-none">
+      <div class="pg-card h-100" style="transition:transform 0.15s;cursor:pointer;" onmouseenter="this.style.transform='translateY(-3px)'" onmouseleave="this.style.transform=''">
+        <div class="d-flex align-items-center gap-2 mb-2">
+          <span style="background:#e0f2fe;border-radius:8px;padding:0.4rem;display:inline-flex;">
+            <svg style="width:18px;height:18px;" viewBox="0 0 24 24" fill="none" stroke="#0369a1" stroke-width="2"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>
+          </span>
+          <span style="font-size:0.75rem;font-weight:600;color:#718096;text-transform:uppercase;letter-spacing:0.04em;">Total Baptisms</span>
+        </div>
+        <div style="font-size:2rem;font-weight:800;color:#1a202c;line-height:1;">{{ total_baptisms }}</div>
+        <div style="font-size:0.75rem;color:#a0aec0;margin-top:0.25rem;">Baptised &middot; {{ all_baptism_requests }} request{{ all_baptism_requests|pluralize }} in all</div>
+      </div>
+    </a>
+  </div>
+
+  <div class="col">
+    <a href="{% url 'admin_dedication_list' %}?status=Completed" class="text-decoration-none">
+      <div class="pg-card h-100" style="transition:transform 0.15s;cursor:pointer;" onmouseenter="this.style.transform='translateY(-3px)'" onmouseleave="this.style.transform=''">
+        <div class="d-flex align-items-center gap-2 mb-2">
+          <span style="background:#fce7f3;border-radius:8px;padding:0.4rem;display:inline-flex;">
+            <svg style="width:18px;height:18px;" viewBox="0 0 24 24" fill="none" stroke="#9d174d" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M6 21v-1a6 6 0 0 1 12 0v1"/></svg>
+          </span>
+          <span style="font-size:0.75rem;font-weight:600;color:#718096;text-transform:uppercase;letter-spacing:0.04em;">Total Dedications</span>
+        </div>
+        <div style="font-size:2rem;font-weight:800;color:#1a202c;line-height:1;">{{ total_dedications }}</div>
+        <div style="font-size:0.75rem;color:#a0aec0;margin-top:0.25rem;">Dedicated &middot; {{ all_dedication_requests }} request{{ all_dedication_requests|pluralize }} in all</div>
+      </div>
+    </a>
+  </div>
+
+  <div class="col">
     <a href="{% url 'admin_certificate_list' %}" class="text-decoration-none">
       <div class="pg-card h-100" style="transition:transform 0.15s;cursor:pointer;" onmouseenter="this.style.transform='translateY(-3px)'" onmouseleave="this.style.transform=''">
         <div class="d-flex align-items-center gap-2 mb-2">

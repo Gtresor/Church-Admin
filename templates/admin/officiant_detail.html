@@ -1,0 +1,154 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="pg-page">
+
+<!-- Header -->
+<div class="pg-card mb-3 pg-notice-info">
+  <div class="d-flex flex-wrap align-items-center gap-3">
+    <div class="pg-avatar-chip" style="width:64px;height:64px;font-size:1.3rem;flex-shrink:0;">
+      {% if officiant.profile_photo %}
+        <img src="{{ officiant.profile_photo.url }}" alt="{{ officiant }} photo">
+      {% else %}
+        {{ officiant.initials }}
+      {% endif %}
+    </div>
+    <div style="flex:1;min-width:0;">
+      <h4 class="mb-1" style="color:#1a202c;font-weight:700;">{{ officiant }}</h4>
+      <div class="d-flex flex-wrap gap-2">
+        <span class="pg-status-badge" style="background:#e0e7ff;color:#3730a3;">Officiant</span>
+        {% if officiant.is_active %}
+          <span class="pg-status-badge pg-status-active">Active</span>
+        {% else %}
+          <span class="pg-status-badge pg-status-inactive">Inactive</span>
+        {% endif %}
+        {% if officiant.user %}
+          <span class="pg-status-badge pg-status-scheduled">✔️{% if not officiant.user.is_active %} (disabled){% endif %}</span>
+        {% endif %}
+      </div>
+    </div>
+    <div class="d-flex gap-2 flex-shrink-0">
+      <a href="{% url 'admin_officiant_edit' officiant.id %}" class="pg-btn-primary pg-btn-sm">
+        <svg style="width:14px;height:14px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+        Edit
+      </a>
+      <a href="{% url 'admin_delete_review' 'officiant' officiant.id %}" class="pg-btn-outline pg-btn-sm" style="color:#c53030;" title="Check what would be removed, then delete">
+        <svg style="width:14px;height:14px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
+        Delete&hellip;
+      </a>
+      <a href="{% url 'admin_officiant_list' %}" class="pg-btn-outline pg-btn-sm">← Back</a>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <!-- Details -->
+  <div class="col-lg-8">
+    <div class="pg-card h-100">
+      <div class="pg-section-title">
+        <svg class="pg-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#667eea" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+        Officiant Information
+      </div>
+      <div class="pg-info-grid">
+        <div class="pg-info-cell"><span class="pg-label">Title</span><span class="pg-value">{{ officiant.title|default:"—" }}</span></div>
+        <div class="pg-info-cell"><span class="pg-label">First Name</span><span class="pg-value">{{ officiant.first_name|default:"—" }}</span></div>
+        <div class="pg-info-cell"><span class="pg-label">Last Name</span><span class="pg-value">{{ officiant.last_name|default:"—" }}</span></div>
+        <div class="pg-info-cell"><span class="pg-label">Gender</span><span class="pg-value">{{ officiant.gender|default:"—" }}</span></div>
+        <div class="pg-info-cell"><span class="pg-label">Phone</span><span class="pg-value">{{ officiant.phone|phone|default:"—" }}</span></div>
+        <div class="pg-info-cell"><span class="pg-label">Email</span><span class="pg-value">{{ officiant.user.email|default:"—" }}</span></div>
+        <div class="pg-info-cell"><span class="pg-label">Added</span><span class="pg-value">{{ officiant.created_at|date:"M d, Y" }}</span></div>
+      </div>
+      {% if officiant.address %}
+      <div class="mt-3 pt-3" style="border-top:1px solid #eef2f7;">
+        <span class="pg-label">Address</span>
+        <div class="pg-value mt-1">{{ officiant.address }}</div>
+      </div>
+      {% endif %}
+      <div class="mt-3 pt-3" style="border-top:1px solid #eef2f7;">
+        <span class="pg-label">Signature (printed on certificates)</span>
+        <div class="mt-1">
+          {% if officiant.signature_image %}
+            <img src="{{ officiant.signature_image.url }}" alt="{{ officiant }} signature" style="max-height:70px;border:1px solid #eef2f7;border-radius:0.5rem;padding:6px;background:#fff;">
+          {% else %}
+            <span style="color:#a0aec0;font-size:0.88rem;">No signature uploaded.</span>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Login + officiated -->
+  <div class="col-lg-4">
+    <div class="pg-card mb-3">
+      <div class="pg-section-title">Pastor Portal Login</div>
+      {% if officiant.user %}
+        <div style="font-size:0.88rem;">
+          <div>Username: <strong>{{ officiant.user.username }}</strong></div>
+          <div>Status: {% if officiant.user.is_active %}<span style="color:#065f46;">Enabled</span>{% else %}<span style="color:#991b1b;">Disabled</span>{% endif %}</div>
+          <div>Last sign-in: {{ officiant.user.last_login|date:"d M Y, H:i"|default:"Never" }}</div>
+        </div>
+      {% else %}
+        <p class="mb-0" style="font-size:0.88rem;color:#718096;">No login yet. Create one from <a href="{% url 'admin_officiant_edit' officiant.id %}">Edit</a>.</p>
+      {% endif %}
+    </div>
+    <div class="pg-card">
+      <div class="pg-section-title">Services Officiated</div>
+      {% for label, count in officiated.items %}
+        <div class="py-1 d-flex justify-content-between" style="font-size:0.88rem;border-bottom:1px solid #eef2f7;">{{ label }} <strong>{{ count }}</strong></div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<div class="row g-3">
+  <!-- Upcoming -->
+  <div class="col-lg-8">
+    <div class="pg-card h-100">
+      <div class="pg-section-title">Upcoming Engagements{% if upcoming %} <span style="font-weight:500;color:#a0aec0;font-size:0.85rem;">({{ upcoming|length }})</span>{% endif %}</div>
+      {% for item in upcoming %}
+      <div class="py-2 d-flex justify-content-between align-items-center flex-wrap gap-2" style="border-bottom:1px solid #eef2f7;font-size:0.88rem;">
+        <div>
+          <span class="cal-ev cal-ev-{{ item.kind }}" style="display:inline-block;margin:0 0.4rem 0 0;">{{ item.kind_label }}</span>
+          <strong style="color:#1a202c;">{{ item.title }}</strong>
+          <div style="font-size:0.8rem;color:#718096;">
+            {{ item.date|date:"D d M Y" }} &middot; {{ item.time_label }} &middot; {{ item.status }}
+            {% if item.awaiting_reply %}&middot; <span style="color:#b45309;">Awaiting the pastor's reply</span>
+            {% elif item.can_decline and item.record.officiant_confirmed_at %}&middot; <span style="color:#15803d;">Accepted</span>{% endif %}
+          </div>
+        </div>
+        <a href="{{ item.staff_url }}" class="pg-btn-outline pg-btn-sm">Open</a>
+      </div>
+      {% empty %}
+      <div class="pg-empty">Nothing booked from today on.</div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <!-- Counselling + away -->
+  <div class="col-lg-4">
+    <div class="pg-card mb-3">
+      <div class="pg-section-title">Counselling Couples</div>
+      {% for wedding in counselling %}
+        <div class="py-1" style="font-size:0.88rem;border-bottom:1px solid #eef2f7;">
+          <a href="{% url 'admin_wedding_review' wedding.id %}">{{ wedding.groom }} &amp; {{ wedding.bride }}</a>
+          <div style="font-size:0.78rem;color:#718096;">{% if wedding.counselling_completed %}Signed off{% else %}In progress{% endif %} &middot; wedding {{ wedding.wedding_date|date:"d M Y"|default:"date not set" }}</div>
+        </div>
+      {% empty %}
+        <div style="font-size:0.88rem;color:#a0aec0;">No couples at the moment.</div>
+      {% endfor %}
+    </div>
+    <div class="pg-card">
+      <div class="pg-section-title">Away Dates</div>
+      {% for period in away %}
+        <div class="py-1" style="font-size:0.88rem;border-bottom:1px solid #eef2f7;">
+          {% if period.end_date != period.start_date %}{{ period.start_date|date:"d M" }} – {% endif %}{{ period.end_date|date:"d M Y" }}
+          {% if period.reason %}<div style="font-size:0.78rem;color:#718096;">{{ period.reason }}</div>{% endif %}
+        </div>
+      {% empty %}
+        <div style="font-size:0.88rem;color:#a0aec0;">No away dates set.</div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+</div>
+{% endblock %}

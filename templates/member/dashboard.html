@@ -13,6 +13,21 @@
   </div>
 </div>
 
+{% if not user.member_account.privacy_consent_at %}
+<div class="pg-card mb-4" style="border-left:4px solid #d69e2e;background:#fffbeb;">
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+    <div style="font-size:0.9rem;color:#744210;line-height:1.55;">
+      <strong>Please read our privacy notice.</strong> It explains what personal data the church keeps about you, why, and your rights.
+      <a href="{% url 'privacy_notice' %}" target="_blank" rel="noopener">Read the privacy notice</a>
+    </div>
+    <form method="post" action="{% url 'member_privacy_accept' %}" class="m-0">
+      {% csrf_token %}
+      <button class="pg-btn-primary pg-btn-sm" type="submit">I have read it and agree</button>
+    </form>
+  </div>
+</div>
+{% endif %}
+
 <div class="row g-3 mb-4">
   <div class="col-md-6 col-xl-3"><div class="stat-card stat-1 h-100"><div class="card-body"><div class="label">My Baptism Status</div><p class="value">{{ baptism.status|default:'No request' }}</p></div></div></div>
   <div class="col-md-6 col-xl-3"><div class="stat-card stat-2 h-100"><div class="card-body"><div class="label">Dedication Requests</div><p class="value">{{ dedications|length }}</p></div></div></div>

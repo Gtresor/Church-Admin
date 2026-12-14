@@ -96,6 +96,24 @@
     box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.12);
     color: #667eea;
   }
+  .br-btn-quiet {
+    padding: 0.35rem 0.75rem;
+    border-radius: 0.5rem;
+    border: 1px solid #e2e8f0;
+    background: #fff;
+    color: #4a5568;
+    font-weight: 500;
+    font-size: 0.8rem;
+    cursor: pointer;
+    transition: border-color 0.15s, color 0.15s;
+  }
+  .br-btn-quiet:hover { border-color: #a0aec0; color: #2d3748; }
+  .br-btn-quiet.is-danger:hover { border-color: #fc8181; color: #c53030; }
+  .br-quiet-row {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem;
+    margin-top: 0.85rem; padding-top: 0.75rem; border-top: 1px dashed #e2e8f0;
+    font-size: 0.8rem; color: #718096;
+  }
   .br-btn-danger {
     padding: 0.6rem 1.2rem;
     border-radius: 0.65rem;
@@ -276,7 +294,7 @@
           <div class="col-6"><div class="br-field-group"><span class="br-label">Gender</span><span class="br-value">{{ item.person.gender|default:'-' }}</span></div></div>
           <div class="col-6"><div class="br-field-group"><span class="br-label">Date of Birth</span><span class="br-value">{{ item.person.date_of_birth|date:'M d, Y'|default:'-' }}</span></div></div>
           <div class="col-6"><div class="br-field-group"><span class="br-label">Age</span><span class="br-value">{{ item.person.date_of_birth|timesince|cut:","|cut:" ago"|default:"-" }}</span></div></div>
-          <div class="col-6"><div class="br-field-group"><span class="br-label">Phone</span><span class="br-value">{{ item.person.phone|default:'-' }}</span></div></div>
+          <div class="col-6"><div class="br-field-group"><span class="br-label">Phone</span><span class="br-value">{{ item.person.phone|phone|default:'-' }}</span></div></div>
           <div class="col-6"><div class="br-field-group"><span class="br-label">Email</span><span class="br-value">{{ item.person.email|default:'-' }}</span></div></div>
           <div class="col-6"><div class="br-field-group"><span class="br-label">Address</span><span class="br-value" style="font-size:0.85rem;">{{ item.person.address|default:'-' }}</span></div></div>
         </div>
@@ -350,19 +368,19 @@
     <form method="post">
       {% csrf_token %}
 
-      <!-- Schedule fields: shown if Approved -->
-      {% if item.status == 'Approved' %}
-      <div style="background:#f7f9fc;border-radius:0.85rem;padding:1.25rem;margin-bottom:1.25rem;border:1px solid #e2e8f0;">
+      <!-- Schedule fields: shown if Approved; folded behind "Reschedule" once scheduled -->
+      {% if item.status == 'Approved' or item.status == 'Scheduled' %}
+      <div {% if item.status == 'Scheduled' %}class="collapse" id="rescheduleBox" {% endif %}style="background:#f7f9fc;border-radius:0.85rem;padding:1.25rem;margin-bottom:1.25rem;border:1px solid #e2e8f0;">
         <div class="d-flex align-items-center gap-2 mb-3">
           <svg class="br-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#667eea" stroke-width="2">
             <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
           </svg>
-          <strong style="color:#2d3748;">Schedule Baptism</strong>
+          <strong style="color:#2d3748;">{% if item.status == 'Scheduled' %}Move to a new date{% else %}Schedule Baptism{% endif %}</strong>
         </div>
         <div class="row g-3">
           <div class="col-md-4">
             <label class="br-label">Baptism Slot</label>
-            <select name="available_slot" class="br-select" required>
+            <select name="available_slot" class="br-select" {% if item.status != 'Scheduled' %}required{% endif %}>
               <option value="">-- Select Slot --</option>
               {% for slot in baptism_slots %}
               <option value="{{ slot.id }}" {% if item.available_slot_id == slot.id %}selected{% endif %}>{{ slot.date|date:'d M Y' }}</option>
@@ -373,7 +391,7 @@
           </div>
           <div class="col-md-4">
             <label class="br-label">Officiant</label>
-            <select name="officiant_id" class="br-select" required>
+            <select name="officiant_id" class="br-select" {% if item.status != 'Scheduled' %}required{% endif %}>
               <option value="">Select officiant</option>
               {% for officiant in officiants %}
               <option value="{{ officiant.id }}" {% if item.officiant_obj_id == officiant.id %}selected{% endif %}>{{ officiant }}</option>
@@ -383,7 +401,7 @@
           <div class="col-md-4 d-flex align-items-end">
             <button class="br-btn-primary w-100" name="action" value="schedule">
               <svg class="br-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
-              Schedule
+              {% if item.status == 'Scheduled' %}Save new date{% else %}Schedule{% endif %}
             </button>
           </div>
         </div>
@@ -411,11 +429,6 @@
             <svg class="br-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
             Reject
           </button>
-        {% elif item.status == 'Approved' %}
-          <button type="button" class="br-btn-danger" data-bs-toggle="modal" data-bs-target="#baptismRejectModal">
-            <svg class="br-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-            Reject
-          </button>
         {% elif item.status == 'Scheduled' %}
           {% if baptism_date_reached %}
           <button class="br-btn-success" name="action" value="complete">
@@ -434,6 +447,30 @@
         {% endif %}
       </div>
 
+      {% if item.status == 'Approved' or item.status == 'Scheduled' %}
+      <div class="br-quiet-row">
+        <span>Changed your mind?</span>
+        {% if item.status == 'Scheduled' %}
+        <button type="button" class="br-btn-quiet" data-bs-toggle="collapse" data-bs-target="#rescheduleBox" aria-expanded="false" aria-controls="rescheduleBox">Reschedule</button>
+        {% endif %}
+        <button type="button" class="br-btn-quiet is-danger" data-bs-toggle="modal" data-bs-target="#baptismRejectModal">Decline request</button>
+      </div>
+      {% elif item.status == 'Cancelled' or item.status == 'Rejected' %}
+      <div class="br-quiet-row">
+        <span>This request was {% if item.status == 'Cancelled' %}cancelled{% else %}declined{% endif %}.</span>
+        {% if approve_block %}
+        <span style="color:#991b1b;">It cannot be approved again: {{ approve_block }}</span>
+        {% else %}
+        {% if not item.preparation_completed %}
+        <label class="d-flex align-items-center gap-1 m-0">
+          <input type="checkbox" name="preparation_completed" class="form-check-input m-0"> Preparation completed
+        </label>
+        {% endif %}
+        <button class="br-btn-quiet" name="action" value="approve">Approve again</button>
+        {% endif %}
+      </div>
+      {% endif %}
+
       <!-- Admin comment -->
       <div class="mt-3">
         <label class="br-label">Admin Note (optional)</label>
@@ -449,11 +486,12 @@
           {% csrf_token %}
           <input type="hidden" name="action" value="reject">
           <div class="modal-header">
-            <h5 class="modal-title" id="baptismRejectModalLabel">Reject Baptism Request</h5>
+            <h5 class="modal-title" id="baptismRejectModalLabel">{% if item.status == 'Pending' %}Reject{% else %}Decline{% endif %} Baptism Request</h5>
             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
           </div>
           <div class="modal-body">
-            <label for="baptismRejectReason" class="form-label">Rejection reason</label>
+            {% if item.status == 'Scheduled' %}<p class="small text-muted">The baptism date will be cleared and the officiant told. You can approve it again later.</p>{% endif %}
+            <label for="baptismRejectReason" class="form-label">Reason (shared with the person)</label>
             <textarea id="baptismRejectReason" name="admin_comment" class="form-control" rows="4" required></textarea>
           </div>
           <div class="modal-footer">

@@ -10,22 +10,65 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
+import os
 from pathlib import Path
+
+from django.core.exceptions import ImproperlyConfigured
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+
+def _load_env_file(path):
+    """Read KEY=value lines from .env into the environment.
+
+    Real environment variables win. Values that came from .env itself are listed in _DOTENV_KEYS and are read
+    again every time: the development server's automatic reloads inherit the first process's environment, so
+    without this an edited .env would be ignored until a full restart.
+    """
+    if not path.exists():
+        return
+    from_dotenv = set(filter(None, os.environ.get("_DOTENV_KEYS", "").split(",")))
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = (part.strip() for part in line.split("=", 1))
+        if key in from_dotenv or key not in os.environ:
+            os.environ[key] = value
+            from_dotenv.add(key)
+    os.environ["_DOTENV_KEYS"] = ",".join(sorted(from_dotenv))
+
+
+_load_env_file(BASE_DIR / ".env")
+
+
+def env(name, default=""):
+    return os.environ.get(name, default)
+
+
+def env_flag(name, default=False):
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "on"}
 
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-cydzba@o9txcu0(l_dk-zaa@u3*jj!c0emprshuvcjs_s5oxoy'
+SECRET_KEY = env("DJANGO_SECRET_KEY")
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+DEBUG = env_flag("DJANGO_DEBUG")
 
-ALLOWED_HOSTS = []
+if not SECRET_KEY:
+    if not DEBUG:
+        raise ImproperlyConfigured("Set DJANGO_SECRET_KEY in the .env file (see .env.example).")
+    SECRET_KEY = "dev-only-key-not-for-production"
+
+ALLOWED_HOSTS = [host.strip() for host in env("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost").split(",") if host.strip()]
 
 
 # Application definition
@@ -58,6 +101,7 @@ TEMPLATES = [
         'DIRS': [BASE_DIR / 'templates'],
         'APP_DIRS': True,
         'OPTIONS': {
+            'builtins': ['base.templatetags.phone_format'],
             'context_processors': [
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
@@ -126,7 +170,28 @@ LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'member_dashboard'
 LOGOUT_REDIRECT_URL = 'login'
 
-SITE_BASE_URL = 'http://127.0.0.1:8000'
+SITE_BASE_URL = env("SITE_BASE_URL", "http://127.0.0.1:8000")
+
+# Sessions end when the browser closes and after two weeks at most.
+SESSION_COOKIE_HTTPONLY = True
+SESSION_EXPIRE_AT_BROWSER_CLOSE = True
+SESSION_COOKIE_AGE = 60 * 60 * 24 * 14
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = "same-origin"
+X_FRAME_OPTIONS = "DENY"
+
+# Turn these on when the site is served over HTTPS (DJANGO_HTTPS=1 in .env).
+if env_flag("DJANGO_HTTPS"):
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_SSL_REDIRECT = True
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SECURE_HSTS_SECONDS = 60 * 60 * 24 * 30
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    CSRF_TRUSTED_ORIGINS = [SITE_BASE_URL]
+
+# Password reset links stay valid for one day.
+PASSWORD_RESET_TIMEOUT = 60 * 60 * 24
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
@@ -135,12 +200,12 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 # To switch back to console output (dev), change EMAIL_BACKEND to:
 #   django.core.mail.backends.console.EmailBackend
 # ---------------------------------------------------------------------------
-EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+EMAIL_BACKEND = "base.email_backend.EmailBackend"
 EMAIL_HOST = "smtp.gmail.com"
 EMAIL_PORT = 587
 EMAIL_USE_TLS = True
-EMAIL_HOST_USER = "tresory.cy@gmail.com"
-EMAIL_HOST_PASSWORD = "xtdrgjfoywdmtkdy"
-DEFAULT_FROM_EMAIL = "New Life Bible Church <tresory.cy@gmail.com>"
+EMAIL_HOST_USER = env("EMAIL_HOST_USER")
+EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD")
+DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", "New Life Bible Church <noreply@localhost>")
 # Receives new-request alerts (baptism, dedication, wedding)
-STAFF_NOTIFICATION_EMAIL = "tresory.cy@gmail.com"
+STAFF_NOTIFICATION_EMAIL = env("STAFF_NOTIFICATION_EMAIL")

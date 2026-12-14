@@ -1,11 +1,13 @@
-{# Type-ahead person picker. Markup per field:
+{% comment %}
+Type-ahead person picker. Markup per field:
    <div class="person-search" data-url="..." data-target="<hidden input id>" data-gender="Male|Female"
         data-purpose="wedding" data-exclude-from="<other hidden input id>">
      <input type="search" class="... ps-input" placeholder="...">
      <div class="ps-results"></div>
    </div>
    <input type="hidden" id="<hidden input id>" name="..." data-is-member="">
-   The hidden input gets the chosen person's id and fires "change". #}
+   The hidden input gets the chosen person's id and fires "change".
+{% endcomment %}
 <style>
   .person-search { position: relative; }
   .person-search .ps-results {

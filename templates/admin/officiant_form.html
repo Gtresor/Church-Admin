@@ -33,7 +33,7 @@
           {% endfor %}
         </select>
       </div>
-      <div class="col-md-4"><label class="pg-label">Phone</label><input name="phone" class="pg-input" value="{% if f %}{{ f.phone }}{% else %}{{ officiant.phone|default:'' }}{% endif %}"{% if officiant %} data-contact-owner="officiant:{{ officiant.id }}"{% endif %}></div>
+      <div class="col-md-4"><label class="pg-label">Phone</label><input name="phone" class="pg-input" value="{% if f %}{{ f.phone }}{% else %}{{ officiant.phone|phone|default:'' }}{% endif %}"{% if officiant %} data-contact-owner="officiant:{{ officiant.id }}"{% endif %}></div>
       <div class="col-md-4">
         <label class="pg-label">Printed on certificates as</label>
         <div class="pg-input" style="background:#eef2f7;color:#4a5568;">{{ officiant|default:"Title First Last" }}</div>

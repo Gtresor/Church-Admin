@@ -4,7 +4,7 @@
 <div class="pg-card mb-3 pg-notice-info">
   <h4 class="mb-0" style="font-weight:700;">Pre-marital Counselling</h4>
   <div class="pg-gradient-accent"></div>
-  <p class="mb-0 mt-1" style="color:#718096;font-size:0.9rem;">Couples you are counselling. Book sessions, record attendance and sign off when they are ready.</p>
+  <p class="mb-0 mt-1" style="color:#718096;font-size:0.9rem;">Couples you are counselling. Book sessions, record attendance and sign off when they are ready. Finished counselling stays listed below.</p>
 </div>
 <div class="pg-card">
   {% if rows %}
@@ -27,8 +27,38 @@
   <p class="mb-0" style="color:#a0aec0;">You are not counselling any couple at the moment.</p>
   {% endif %}
 </div>
+
+<div class="pg-card mt-3">
+  <div class="pg-section-title">Completed counselling{% if completed_rows %} <span style="font-weight:500;color:#a0aec0;font-size:0.85rem;">({{ completed_rows|length }})</span>{% endif %}</div>
+  <p style="font-size:0.82rem;color:#718096;margin-top:-0.25rem;">Couples whose counselling is finished. Open one to read back through every session you had with them.</p>
+  {% if completed_rows %}
+  <table class="table mb-0" style="font-size:0.9rem;">
+    <thead><tr><th>Couple</th><th>Wedding</th><th>Sessions held</th><th>Last session</th><th>Status</th><th></th></tr></thead>
+    <tbody>
+      {% for row in completed_rows %}
+      <tr>
+        <td><a href="#" data-bs-toggle="modal" data-bs-target="#couple-{{ row.wedding.id }}" style="font-weight:600;color:#4a5568;" title="See their details">{{ row.wedding.groom }} &amp; {{ row.wedding.bride }}</a></td>
+        <td>{{ row.wedding.wedding_date|date:"d M Y"|default:"-" }}</td>
+        <td>{{ row.held }}{% if row.total != row.held %} <span style="color:#a0aec0;">of {{ row.total }}</span>{% endif %}</td>
+        <td>{{ row.last|date:"d M Y"|default:"-" }}</td>
+        <td>
+          {% if row.done %}<span class="pg-status-badge" style="font-size:0.72rem;background:#d1fae5;color:#065f46;">Completed</span>{% endif %}
+          <span style="font-size:0.8rem;color:#718096;">{% if row.done %}{{ row.state|cut:"Completed · " }}{% else %}{{ row.state }}{% endif %}</span>
+        </td>
+        <td><a href="{% url 'pastor_counselling_couple' row.wedding.id %}" class="pg-btn-outline pg-btn-sm">View sessions</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="mb-0" style="color:#a0aec0;">No completed counselling yet.</p>
+  {% endif %}
+</div>
 </div>
 {% for row in rows %}
+  {% include 'pastor/_couple_modal.html' with wedding=row.wedding couple=row.couple %}
+{% endfor %}
+{% for row in completed_rows %}
   {% include 'pastor/_couple_modal.html' with wedding=row.wedding couple=row.couple %}
 {% endfor %}
 {% endblock %}

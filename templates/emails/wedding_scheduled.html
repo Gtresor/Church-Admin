@@ -5,10 +5,10 @@
 </div>
 <p style="font-size:15px;margin:0 0 8px 0;">Dear {{ name }},</p>
 <p style="font-size:14px;color:#4a5568;line-height:1.6;margin:0 0 20px 0;">
-  Great news! Your wedding has been <strong style="color:#c05621;">scheduled</strong> by the church administration.
+  {% if rescheduled %}Your wedding has been <strong style="color:#c05621;">moved to a new date</strong> by the church administration.{% else %}Great news! Your wedding has been <strong style="color:#c05621;">scheduled</strong> by the church administration.{% endif %}
 </p>
 <div style="background:#fff7ed;border-left:4px solid #ed8936;border-radius:6px;padding:16px 20px;margin:0 0 24px 0;">
-  <p style="margin:0 0 6px 0;font-size:13px;font-weight:600;color:#c05621;">Wedding Date</p>
+  <p style="margin:0 0 6px 0;font-size:13px;font-weight:600;color:#c05621;">{% if rescheduled %}New Wedding Date{% else %}Wedding Date{% endif %}</p>
   <p style="margin:0;font-size:15px;color:#1a202c;font-weight:700;">{{ date_str }}</p>
 </div>
 <p style="font-size:13px;color:#4a5568;line-height:1.6;margin:0 0 20px 0;">

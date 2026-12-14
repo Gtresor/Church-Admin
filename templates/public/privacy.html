@@ -1,0 +1,89 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="pg-page">
+  <div class="row justify-content-center">
+    <div class="col-lg-8">
+      <div class="pg-card privacy-notice">
+        <h4 class="mb-0" style="color:#1a202c;font-weight:700;">Privacy Notice</h4>
+        <div class="pg-gradient-accent mb-3"></div>
+        <p style="color:#718096;font-size:0.85rem;">New Life Bible Church, Kigali &middot; Version of {{ notice_version }}</p>
+
+        <p>This notice explains what personal data New Life Bible Church keeps in its church records system, why, who can see it
+          and what your rights are. It is written to follow Rwanda's Law No 058/2021 of 13/10/2021 relating to the protection of
+          personal data and privacy.</p>
+
+        <h6>Who is responsible for your data</h6>
+        <p>New Life Bible Church, Kigali, is responsible (the "data controller") for the personal data in this system.
+          You can contact the church office about anything in this notice.</p>
+
+        <h6>What we keep</h6>
+        <ul>
+          <li><strong>Your details:</strong> name, gender, date of birth, nationality, address (province, district, sector, cell, village),
+            phone number, email, marital status, spouse's name, occupation and an emergency contact.</li>
+          <li><strong>Church records:</strong> membership, baptism, child dedication and wedding requests and records, pre-marital
+            counselling sessions, register numbers and certificates.</li>
+          <li><strong>Children:</strong> the name, gender and date of birth of a child being dedicated, given by the child's parent.</li>
+          <li><strong>Health documents</strong> uploaded for a wedding, and the <strong>civil marriage certificate</strong>.</li>
+          <li><strong>Account data:</strong> your username, a protected (hashed) password, profile photo, notifications, and the
+            date, time and network address of each sign-in.</li>
+        </ul>
+        <p>Church membership, sacramental records and health documents reveal religious belief and health, which the law treats
+          as <strong>sensitive personal data</strong>. We keep them only with your agreement and only for the purposes below.</p>
+
+        <h6>Why we use it</h6>
+        <ul>
+          <li>to keep the church's membership and sacramental registers;</li>
+          <li>to receive, review and schedule your requests for baptism, child dedication and weddings, and to assign a pastor;</li>
+          <li>to check the church's rules (for example the age rules and the pre-marital counselling);</li>
+          <li>to issue certificates and let anyone check that a certificate is genuine;</li>
+          <li>to contact you about your requests by email and in the member portal;</li>
+          <li>to keep the system secure (sign-in history, activity log and backups).</li>
+        </ul>
+        <p>We do not sell your data and we do not use it for advertising.</p>
+
+        <h6>Who can see it</h6>
+        <ul>
+          <li><strong>Church office staff</strong> see the records they need to manage requests and registers.</li>
+          <li><strong>Pastors</strong> see the details of the services and counselling they are assigned to.</li>
+          <li><strong>Health documents and civil marriage certificates</strong> can be opened only by church office staff.</li>
+          <li><strong>You</strong> see your own details, requests and certificates in the member portal.</li>
+          <li><strong>The public</strong> can check a certificate by its number. The check shows only the names on the certificate,
+            the service and its date, and whether it is valid.</li>
+        </ul>
+        <p>Emails are sent through Google's Gmail service, whose servers may be outside Rwanda. Only the email address, your name and
+          the message about your request are sent this way.</p>
+
+        <h6>How long we keep it</h6>
+        <ul>
+          <li>Completed baptism, dedication and marriage records and their certificates are permanent church registers. They are
+            kept even if your account is closed, and mistakes in them are corrected, not deleted.</li>
+          <li>Requests that are rejected or withdrawn, and other personal details, are kept while they are needed and can be deleted
+            on request.</li>
+          <li>The sign-in history is kept for 180 days.</li>
+          <li>When a record is deleted, a copy is kept with the reason, so the church can show what was removed and why.</li>
+        </ul>
+
+        <h6>How we protect it</h6>
+        <p>Access needs a personal account; each role sees only what it needs; passwords are stored as protected hashes; repeated
+          wrong passwords lock sign-in for a while; creating an account needs a code sent to the member's email; uploaded documents
+          are only given to people allowed to see them; and every important change is recorded in an activity log.</p>
+
+        <h6>Your rights</h6>
+        <p>You have the right to be informed about your data, to get a copy of it, to have wrong data corrected, to ask for data to
+          be deleted, to object to its use, and to withdraw your agreement at any time (this does not undo what was done before).
+          Members can use <strong>My Profile &rarr; My personal data</strong> to download a copy of their data or to send a request to
+          the church office. You can also ask at the church office. We answer without undue delay.</p>
+        <p>If you are not satisfied with our answer, you can complain to the National Cyber Security Authority (NCSA), which
+          supervises personal data protection in Rwanda.</p>
+
+        <h6>Changes</h6>
+        <p class="mb-0">If this notice changes, the new version will be shown here with its date.</p>
+      </div>
+    </div>
+  </div>
+</div>
+<style>
+  .privacy-notice h6 { font-weight: 700; color: #1a202c; margin-top: 1.4rem; }
+  .privacy-notice p, .privacy-notice li { font-size: 0.92rem; color: #2d3748; line-height: 1.6; }
+</style>
+{% endblock %}

@@ -2,8 +2,7 @@
 {% block body %}
 <p style="font-size:15px;margin:0 0 8px 0;">Dear {{ name }},</p>
 <p style="font-size:14px;color:#4a5568;line-height:1.6;margin:0 0 24px 0;">
-  Welcome to <strong>New Life Bible Church, Kigali</strong>! Your member account has been created
-  and you now have access to the member portal where you can request sacraments, view certificates, and more.
+  Welcome to <strong>New Life Bible Church, Kigali</strong>! {{ account_text|default:"Your member account has been created and you now have access to the member portal where you can request sacraments, view certificates, and more." }}
 </p>
 
 {% if temp_password %}
@@ -19,8 +18,9 @@
       <td style="padding:4px 0;font-weight:700;color:#1a202c;font-family:monospace;">{{ temp_password }}</td>
     </tr>
   </table>
-  <p style="margin:16px 0 0 0;font-size:12px;color:#e53e3e;">
-    Please change your password after your first login for security.
+  <p style="margin:16px 0 0 0;font-size:13px;color:#c53030;line-height:1.6;font-weight:600;">
+    This is a temporary password chosen by the church office. As soon as you have signed in, change it to one only
+    you know: open {{ profile_page|default:"My Profile" }} and use "Change Password".
   </p>
 </div>
 {% else %}
@@ -32,10 +32,10 @@
 {% endif %}
 
 <div style="text-align:center;margin:0 0 24px 0;">
-  <a href="http://127.0.0.1:8000/login/"
+  <a href="{{ login_url }}"
      style="display:inline-block;background:linear-gradient(135deg,#667eea,#764ba2);color:#fff;font-size:14px;font-weight:700;
             padding:14px 32px;border-radius:8px;text-decoration:none;">
-    Go to Member Portal
+    {{ button_label|default:"Go to Member Portal" }}
   </a>
 </div>
 

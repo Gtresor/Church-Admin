@@ -2,6 +2,7 @@ import contextlib
 import contextvars
 import uuid
 
+from base.services.phones import normalize_phone
 from django.contrib.auth.models import User
 from django.contrib.contenttypes.fields import GenericForeignKey, GenericRelation
 from django.contrib.contenttypes.models import ContentType
@@ -37,7 +38,8 @@ class Person(UUIDTimestampModel):
 	first_name = models.CharField(max_length=100)
 	last_name = models.CharField(max_length=100)
 	gender = models.CharField(max_length=10, choices=GENDER_CHOICES)
-	date_of_birth = models.DateField()
+	# Not asked for every person (e.g. a parent named on a dedication); forms that rely on age require it.
+	date_of_birth = models.DateField(null=True, blank=True)
 	nationality = models.CharField(max_length=80, blank=True)
 	country = models.CharField(max_length=80, blank=True)
 	province = models.CharField(max_length=80, blank=True)
@@ -68,11 +70,18 @@ class Person(UUIDTimestampModel):
 	def __str__(self):
 		return f"{self.first_name} {self.last_name}".strip()
 
+	def save(self, *args, **kwargs):
+		# Numbers are stored with their country code (+250788123456), however they were typed.
+		self.phone = normalize_phone(self.phone)
+		self.emergency_contact_phone = normalize_phone(self.emergency_contact_phone)
+		super().save(*args, **kwargs)
+
 
 class MemberAccount(UUIDTimestampModel):
 	user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="member_account")
 	person = models.OneToOneField(Person, on_delete=models.CASCADE, related_name="member_account")
 	profile_photo = models.ImageField(upload_to="member_profiles/", blank=True)
+	privacy_consent_at = models.DateTimeField(null=True, blank=True, help_text="When the member agreed to the privacy notice.")
 
 	def __str__(self):
 		return self.user.username
@@ -139,6 +148,7 @@ class Officiant(UUIDTimestampModel):
 		elif self.name:
 			self.first_name, self.last_name = split_officiant_name(self.name, self.title)
 			self.name = f"{self.first_name} {self.last_name}".strip() or self.name
+		self.phone = normalize_phone(self.phone)
 		update_fields = kwargs.get("update_fields")
 		if update_fields is not None and {"first_name", "last_name", "name"} & set(update_fields):
 			kwargs["update_fields"] = set(update_fields) | {"first_name", "last_name", "name"}
@@ -700,7 +710,10 @@ def is_married(person):
 
 
 def age_on(person, day):
+	"""Age in whole years on `day`; None when the date of birth is not recorded."""
 	dob = person.date_of_birth
+	if dob is None:
+		return None
 	return day.year - dob.year - ((day.month, day.day) < (dob.month, dob.day))
 
 
@@ -852,12 +865,47 @@ class ActivityLog(UUIDTimestampModel):
 	category = models.CharField(max_length=20, choices=CATEGORY_CHOICES, default=CAT_SYSTEM)
 	description = models.CharField(max_length=400)
 	is_read = models.BooleanField(default=False)
+	# Who is told about it in the bell and on the Notifications page. Everything stays in the activity log.
+	AUDIENCE_OFFICE = "office"  # every staff account: what members and pastors did, deletions, revocations
+	AUDIENCE_SYSTEM = "system"  # system administrators only: backups, staff accounts, roles, staff passwords
+	AUDIENCE_LOG = "log"        # nobody: routine office work, kept as history
+	AUDIENCE_CHOICES = [
+		(AUDIENCE_OFFICE, "Church office"),
+		(AUDIENCE_SYSTEM, "System administrators"),
+		(AUDIENCE_LOG, "Activity log only"),
+	]
+	audience = models.CharField(max_length=10, choices=AUDIENCE_CHOICES, default=AUDIENCE_LOG, db_index=True)
 
 	class Meta:
 		ordering = ["-created_at"]
 
 	def __str__(self):
 		return self.description
+
+	@classmethod
+	def notifications_for(cls, user):
+		"""What this staff member is told about: never their own actions, system items only for system admins."""
+		audiences = [cls.AUDIENCE_OFFICE, cls.AUDIENCE_SYSTEM] if user.is_superuser else [cls.AUDIENCE_OFFICE]
+		return cls.objects.filter(audience__in=audiences).exclude(actor=user)
+
+	@classmethod
+	def activity_for(cls, user):
+		"""The full history this staff member may read."""
+		return cls.objects.all() if user.is_superuser else cls.objects.exclude(audience=cls.AUDIENCE_SYSTEM)
+
+	@classmethod
+	def audience_for(cls, actor, action):
+		"""The default audience: what members and pastors do, and any deletion or revocation, is worth telling."""
+		if action in ("delete", "revoke"):
+			return cls.AUDIENCE_OFFICE
+		if actor is None or not actor.is_staff:
+			return cls.AUDIENCE_OFFICE
+		return cls.AUDIENCE_LOG
+
+	@staticmethod
+	def account_audience(user):
+		"""Changes to a staff or superuser login are for system administrators; member and pastor logins are routine."""
+		return ActivityLog.AUDIENCE_SYSTEM if user is not None and (user.is_staff or user.is_superuser) else ActivityLog.AUDIENCE_LOG
 
 
 class MemberNotification(UUIDTimestampModel):

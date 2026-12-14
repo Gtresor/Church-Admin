@@ -24,6 +24,8 @@ from django.core.exceptions import ValidationError
 from django.db import models, transaction
 from django.db.models import Q
 from django.forms.models import model_to_dict
+
+from base.services.phones import format_phone
 from django.urls import reverse
 
 from base.models import (
@@ -137,7 +139,7 @@ def _notify_people_and_pastors(report, obj, what, people, category):
 	if obj.status not in OPEN_STATUSES:
 		return
 	for person in people:
-		if person is not None and hasattr(person, "member_account"):
+		if person is not None and (hasattr(person, "member_account") or person.email):
 			_notify(report, person, category, f"Your {what} request was removed.", str(person))
 	when = getattr(obj, "baptism_date", None) or getattr(obj, "dedication_date", None) or getattr(obj, "wedding_date", None)
 	pastors = []
@@ -319,7 +321,7 @@ def _dedication(obj):
 def _person(obj, kind, kind_label, back_name):
 	report = DeletionReport(
 		kind, kind_label, obj, str(obj), reverse(back_name),
-		summary=[("Date of birth", obj.date_of_birth), ("Phone", obj.phone or "-"),
+		summary=[("Date of birth", obj.date_of_birth), ("Phone", format_phone(obj.phone) or "-"),
 				 ("Active", "Yes" if obj.is_active else "No")],
 		deactivate_label="Deactivate instead" if obj.is_active else "",
 	)
@@ -458,6 +460,8 @@ KINDS = {
 	"dedication": (BabyDedication.objects.select_related("child", "father", "mother"), _dedication, "admin_dedication_list"),
 	"member": (Person.objects.filter(is_member=True), lambda o: _person(o, "member", "Member", "admin_member_list"), "admin_member_list"),
 	"kid": (Person.objects.filter(is_child_profile=True), lambda o: _person(o, "kid", "Child profile", "admin_kid_list"), "admin_kid_list"),
+	# Anyone on the People list (members, visitors, children, parents and partners named on requests).
+	"person": (Person.objects.all(), lambda o: _person(o, "person", "Person", "admin_person_list"), "admin_person_list"),
 	"officiant": (Officiant.objects.all(), _officiant, "admin_officiant_list"),
 	"user": (User.objects.all(), _user, "admin_user_list"),
 }
@@ -527,6 +531,7 @@ def perform_deletion(report, user, reason, override=False, marital_choices=None)
 			ActivityLog.objects.create(
 				actor=user, action="update", category=ActivityLog.CAT_MEMBER,
 				description=("Marital status after deleting " + report.label + ": " + "; ".join(changes))[:400],
+				audience=ActivityLog.AUDIENCE_LOG,  # follows the deletion notice
 			)
 		return record
 
@@ -540,6 +545,15 @@ def _send_notices(report, reason):
 			transaction.on_commit(lambda who=who, text=text: _email_pastor(who, text))
 		else:
 			notify_member(who, category, text)
+			transaction.on_commit(lambda who=who, text=text: _email_person(who, text))
+
+
+def _email_person(person, text):
+	try:
+		from base import notifications
+		notifications.send_record_removed(person, text)
+	except Exception:
+		pass  # The in-app notification is already there; a mail problem must not undo the deletion.
 
 
 def _email_pastor(officiant, text):
@@ -653,6 +667,8 @@ def _delete_record(report, user, reason, overridden, deleted_with):
 	ActivityLog.objects.create(
 		actor=user, action="delete", category=_log_category(obj),
 		description=f"{report.kind_label} deleted: {report.label}. Reason: {reason}.{note}"[:400],
+		# A deleted login is account housekeeping (system administrators for staff logins); any record is news.
+		audience=ActivityLog.account_audience(obj) if isinstance(obj, User) else ActivityLog.AUDIENCE_OFFICE,
 	)
 	# Files go only once the database change is committed.
 	files = list(report.files)

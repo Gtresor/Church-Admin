@@ -1,0 +1,27 @@
+{% extends "emails/_base.html" %}
+{% block body %}
+<p style="font-size:15px;margin:0 0 8px 0;">Dear {{ name }},</p>
+<p style="font-size:14px;color:#4a5568;line-height:1.6;margin:0 0 20px 0;white-space:pre-line;">{{ message }}</p>
+{% if details %}
+<div style="background:#f7fafc;border-left:4px solid #667eea;border-radius:6px;padding:16px 20px;margin:0 0 24px 0;">
+  <table style="font-size:13px;color:#2d3748;" cellpadding="0" cellspacing="0">
+    {% for label, value in details %}
+    <tr><td style="padding:3px 12px 3px 0;font-weight:600;vertical-align:top;">{{ label }}</td><td>{{ value }}</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endif %}
+{% if button_url %}
+<div style="text-align:center;margin:0 0 24px 0;">
+  <a href="{{ button_url }}"
+     style="display:inline-block;background:linear-gradient(135deg,#667eea,#764ba2);color:#fff;font-size:14px;font-weight:700;
+            padding:14px 32px;border-radius:8px;text-decoration:none;">{{ button_label }}</a>
+</div>
+{% endif %}
+{% if warning %}
+<div style="background:#fff5f5;border-left:4px solid #e53e3e;border-radius:6px;padding:14px 20px;margin:0 0 20px 0;">
+  <p style="margin:0;font-size:13px;color:#9b2c2c;line-height:1.6;">{{ warning }}</p>
+</div>
+{% endif %}
+<p style="font-size:13px;color:#718096;line-height:1.6;margin:0;">{{ note|default:"If you have any questions, please contact the church office." }}</p>
+{% endblock %}

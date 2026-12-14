@@ -86,7 +86,7 @@
           </td>
           <td><a href="{% url 'admin_person_detail' member.id %}" style="color:#667eea;font-weight:600;">{{ member }}</a></td>
           <td>{{ member.email }}</td>
-          <td>{{ member.phone }}</td>
+          <td>{{ member.phone|phone }}</td>
           <td>
             {% if member.is_active %}
               <span class="pg-status-badge pg-status-active">Active</span>

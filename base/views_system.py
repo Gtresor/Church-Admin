@@ -27,6 +27,7 @@ def system_dashboard(request):
 		"recent_logins": LoginEvent.objects.select_related("user")[:8],
 		"recent_activity": system_health.recent_admin_activity(),
 		"stale_days": system_health.STALE_ADMIN_DAYS,
+		"backups_kept": system_health.BACKUPS_KEPT,
 	})
 
 
@@ -47,13 +48,21 @@ def system_backup(request):
 	if request.method != "POST":
 		raise Http404
 	try:
-		target = system_health.create_backup()
+		target, skipped = system_health.create_backup()
 	except Exception as exc:  # noqa: BLE001 - shown to the administrator, nothing else to do
 		messages.error(request, f"Backup failed: {exc}")
 		return redirect("system_dashboard")
-	log(request.user, "backup", ActivityLog.CAT_AUTH, f"Database backup created: {target.name}.")
-	messages.success(request, f"Backup saved as backups/{target.name}. Download it and keep a copy somewhere other "
-					 "than this computer.")
+	log(request.user, "backup", ActivityLog.CAT_AUTH, f"Database backup created: {target.name}.",
+		audience=ActivityLog.AUDIENCE_SYSTEM)
+	messages.success(request, f"Backup saved as {target.name} (database and uploaded files). Download it below and "
+					 "keep a copy somewhere other than this computer.")
+	if skipped:
+		shown = ", ".join(name.removeprefix("media/") for name in skipped[:5])
+		more = f" and {len(skipped) - 5} more" if len(skipped) > 5 else ""
+		messages.warning(request, f"{len(skipped)} uploaded file(s) could not be read and are not in this backup: "
+						 f"{shown}{more}. If the project is in OneDrive, make sure these files are downloaded to this "
+						 "computer (right-click the media folder, 'Always keep on this device'), then back up again. "
+						 "The full list is in RESTORE.txt inside the zip.")
 	return redirect("system_dashboard")
 
 
@@ -63,7 +72,8 @@ def system_backup_download(request, name):
 	backups = {b["name"] for b in system_health.list_backups()}
 	if name not in backups:  # only files from the list: no path tricks
 		raise Http404
-	log(request.user, "download", ActivityLog.CAT_AUTH, f"Database backup downloaded: {name}.")
+	log(request.user, "download", ActivityLog.CAT_AUTH, f"Database backup downloaded: {name}.",
+		audience=ActivityLog.AUDIENCE_SYSTEM)
 	return FileResponse(open(system_health.backup_dir() / name, "rb"), as_attachment=True, filename=name)
 
 

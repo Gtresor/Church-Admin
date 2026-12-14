@@ -124,7 +124,7 @@
       </div>
       <div class="col-md-4">
         <label class="pg-label">Phone</label>
-        <input name="partner_phone" class="pg-input" value="{{ d.phone|default:'' }}"{% if wrequest.partner_id %} data-contact-owner="person:{{ wrequest.partner_id }}"{% endif %}>
+        <input name="partner_phone" class="pg-input" value="{{ d.phone|phone|default:'' }}"{% if wrequest.partner_id %} data-contact-owner="person:{{ wrequest.partner_id }}"{% endif %}>
       </div>
       <div class="col-md-4">
         <label class="pg-label">Email</label>

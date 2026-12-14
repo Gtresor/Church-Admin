@@ -59,7 +59,7 @@
           <div class="col-md-6"><div class="pr-field-group"><span class="pr-label">Gender</span><span class="pr-value">{{ officiant.gender|default:'Not set' }}</span></div></div>
           <div class="col-md-6"><div class="pr-field-group"><span class="pr-label">First Name</span><span class="pr-value">{{ officiant.first_name|default:'Not set' }}</span></div></div>
           <div class="col-md-6"><div class="pr-field-group"><span class="pr-label">Last Name</span><span class="pr-value">{{ officiant.last_name|default:'Not set' }}</span></div></div>
-          <div class="col-md-6"><div class="pr-field-group"><span class="pr-label">Phone</span><span class="pr-value">{{ officiant.phone|default:'Not set' }}</span></div></div>
+          <div class="col-md-6"><div class="pr-field-group"><span class="pr-label">Phone</span><span class="pr-value">{{ officiant.phone|phone|default:'Not set' }}</span></div></div>
           <div class="col-md-6"><div class="pr-field-group"><span class="pr-label">Address</span><span class="pr-value">{{ officiant.address|default:'Not set'|linebreaksbr }}</span></div></div>
           <div class="col-md-6"><div class="pr-field-group"><span class="pr-label">On certificates</span><span class="pr-value">{{ officiant }}</span></div></div>
           <div class="col-md-6">
@@ -182,7 +182,7 @@
             </div>
             <div class="col-lg-8">
               <div class="row g-3">
-                <div class="col-md-6"><label class="pr-label" for="pastorPhone">Phone</label><input id="pastorPhone" type="text" name="phone" class="pr-input" value="{{ officiant.phone }}" data-contact-owner="me"></div>
+                <div class="col-md-6"><label class="pr-label" for="pastorPhone">Phone</label><input id="pastorPhone" type="text" name="phone" class="pr-input" value="{{ officiant.phone|phone }}" data-contact-owner="me"></div>
                 <div class="col-12"><label class="pr-label" for="pastorAddress">Address</label><textarea id="pastorAddress" name="address" class="pr-input" rows="3" style="resize:vertical;">{{ officiant.address }}</textarea></div>
               </div>
             </div>

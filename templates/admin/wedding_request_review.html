@@ -59,6 +59,11 @@
   .wrr-textarea:focus { background:#fff; border-color:#667eea; box-shadow:0 0 0 3px rgba(102,126,234,0.12); }
   .wrr-info-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); gap:0.75rem; }
   .wrr-icon-svg { width:18px; height:18px; display:inline-block; vertical-align:middle; flex-shrink:0; }
+  .wrr-btn-quiet {
+    padding: 0.3rem 0.7rem; border-radius: 0.5rem; border: 1px solid #e2e8f0; background: #fff;
+    color: #4a5568; font-weight: 500; font-size: 0.8rem; cursor: pointer; margin-left: 0.35rem;
+  }
+  .wrr-btn-quiet:hover { border-color: #a0aec0; color: #2d3748; }
 </style>
 
 <div class="wrr-page">
@@ -98,7 +103,7 @@
               <a href="{% url 'admin_person_detail' item.submitter.id %}" style="color:#667eea;font-weight:600;">{{ item.submitter }}</a>
             </div>
           </div>
-          <div><div class="wrr-label">Phone</div><div class="wrr-value">{{ item.submitter.phone|default:"—" }}</div></div>
+          <div><div class="wrr-label">Phone</div><div class="wrr-value">{{ item.submitter.phone|phone|default:"—" }}</div></div>
           <div><div class="wrr-label">Email</div><div class="wrr-value">{{ item.submitter.email|default:"—" }}</div></div>
           <div><div class="wrr-label">Member</div><div class="wrr-value">{% if item.submitter.is_member %}Yes{% else %}No{% endif %}</div></div>
         </div>
@@ -125,7 +130,7 @@
               <a href="{% url 'admin_person_detail' item.partner.id %}" style="color:#667eea;font-weight:600;">{{ item.partner }}</a>
             </div>
           </div>
-          <div><div class="wrr-label">Phone</div><div class="wrr-value">{{ item.partner.phone|default:"—" }}</div></div>
+          <div><div class="wrr-label">Phone</div><div class="wrr-value">{{ item.partner.phone|phone|default:"—" }}</div></div>
           <div><div class="wrr-label">Email</div><div class="wrr-value">{{ item.partner.email|default:"—" }}</div></div>
           <div><div class="wrr-label">Member</div><div class="wrr-value">{% if item.partner.is_member %}Yes{% else %}No{% endif %}</div></div>
         </div>
@@ -198,6 +203,12 @@
         <a href="{% url 'admin_delete_review' 'wedding-request' item.id %}" class="wrr-btn-danger w-100 mt-3" style="display:block;text-align:center;text-decoration:none;">
           Delete Cancelled Request&hellip;
         </a>
+        <form method="post" class="mt-2 text-center">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="approve">
+          <span style="font-size:0.8rem;color:#718096;">Changed your mind?</span>
+          <button type="submit" class="wrr-btn-quiet" {% if not item.partner %}disabled title="The partner's record is missing"{% endif %}>Approve again</button>
+        </form>
       </div>
       {% endif %}
 
@@ -237,6 +248,12 @@
         <a href="{% url 'admin_delete_review' 'wedding-request' item.id %}" class="wrr-btn-danger w-100" style="display:block;text-align:center;text-decoration:none;">
           Delete Rejected Request&hellip;
         </a>
+        <form method="post" class="mt-2 text-center">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="approve">
+          <span style="font-size:0.8rem;color:#718096;">Changed your mind?</span>
+          <button type="submit" class="wrr-btn-quiet" {% if not item.partner %}disabled title="The partner's record is missing"{% endif %}>Approve again</button>
+        </form>
       </div>
       {% endif %}
 

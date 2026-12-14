@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views, views_pastor, views_system
+from . import views, views_password, views_pastor, views_privacy, views_system
 
 urlpatterns = [
     path("contacts/check/", views.contact_check, name="contact_check"),
@@ -8,6 +8,12 @@ urlpatterns = [
     path("login/", views.login_view, name="login"),
     path("register/member/", views.member_register_view, name="member_register"),
     path("register/member/lookup/", views.member_account_lookup, name="member_account_lookup"),
+    path("register/member/verify/", views.member_account_verify, name="member_account_verify"),
+    path("password/forgot/", views_password.PasswordResetView.as_view(), name="password_reset"),
+    path("password/forgot/sent/", views_password.PasswordResetDoneView.as_view(), name="password_reset_done"),
+    path("password/reset/<uidb64>/<token>/", views_password.PasswordResetConfirmView.as_view(), name="password_reset_confirm"),
+    path("password/reset/done/", views_password.PasswordResetCompleteView.as_view(), name="password_reset_complete"),
+    path("privacy/", views_privacy.privacy_notice, name="privacy_notice"),
     path("logout/", views.logout_view, name="logout"),
     path("verify/<str:certificate_number>/", views.verify_certificate, name="verify_certificate"),
 
@@ -69,6 +75,7 @@ urlpatterns = [
 
     path("portal/admin/officiants/", views.OfficiantListView.as_view(), name="admin_officiant_list"),
     path("portal/admin/officiants/create/", views.admin_officiant_create, name="admin_officiant_create"),
+    path("portal/admin/officiants/<uuid:officiant_id>/", views.admin_officiant_detail, name="admin_officiant_detail"),
     path("portal/admin/officiants/<uuid:officiant_id>/edit/", views.admin_officiant_edit, name="admin_officiant_edit"),
     path("portal/admin/officiants/<uuid:officiant_id>/delete/", views.admin_officiant_delete, name="admin_officiant_delete"),
     path("portal/admin/officiants/<uuid:officiant_id>/login/", views.admin_officiant_login, name="admin_officiant_login"),
@@ -93,6 +100,9 @@ urlpatterns = [
 
     path("portal/member/dashboard/", views.MemberDashboardView.as_view(), name="member_dashboard"),
     path("portal/member/profile/", views.member_profile, name="member_profile"),
+    path("portal/member/privacy/accept/", views_privacy.member_privacy_accept, name="member_privacy_accept"),
+    path("portal/member/privacy/my-data/", views_privacy.member_data_download, name="member_data_download"),
+    path("portal/member/privacy/request/", views_privacy.member_data_request, name="member_data_request"),
     path("portal/member/notifications/", views.member_notifications, name="member_notifications"),
     path("portal/member/notifications/mark-read/", views.member_mark_notifications_read, name="member_mark_notifications_read"),
     path("portal/member/baptism/request/", views.member_baptism_request, name="member_baptism_request"),

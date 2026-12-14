@@ -1,13 +1,14 @@
 from base.models import ActivityLog
 
 
-def log(actor, action, category, description):
-    """One-liner activity logger for views. actor may be None."""
+def log(actor, action, category, description, audience=None):
+    """One-liner activity logger for views. actor may be None. audience: who is notified (see ActivityLog)."""
     ActivityLog.objects.create(
         actor=actor,
         action=action,
         category=category,
         description=description,
+        audience=audience or ActivityLog.audience_for(actor, action),
     )
 
 

@@ -26,7 +26,7 @@
       <label class="pg-label" for="personSearchInput">Existing Person</label>
       <div class="person-search" id="person_search" data-url="{% url 'admin_person_search' %}" data-target="person_id"
            data-purpose="baptism"
-           {% if chosen_person %}data-initial-name="{{ chosen_person.first_name }} {{ chosen_person.last_name }}" data-initial-detail="{% if chosen_person.is_member %}Member{% else %}Non-member{% endif %}{% if chosen_person.date_of_birth %} · born {{ chosen_person.date_of_birth|date:'Y' }}{% endif %}{% if chosen_person.phone %} · {{ chosen_person.phone }}{% endif %}"{% endif %}>
+           {% if chosen_person %}data-initial-name="{{ chosen_person.first_name }} {{ chosen_person.last_name }}" data-initial-detail="{% if chosen_person.is_member %}Member{% else %}Non-member{% endif %}{% if chosen_person.date_of_birth %} · born {{ chosen_person.date_of_birth|date:'Y' }}{% endif %}{% if chosen_person.phone %} · {{ chosen_person.phone|phone }}{% endif %}"{% endif %}>
         <input type="search" id="personSearchInput" class="pg-input ps-input" placeholder="Type a name, phone or email…" autocomplete="off"
                role="combobox" aria-expanded="false">
         <div class="ps-results" role="listbox"></div>

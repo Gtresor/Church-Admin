@@ -15,10 +15,16 @@
   </div>
 </div>
 
+{% if read_only %}
+<div class="pg-card mb-3" style="border-left:4px solid #94a3b8;background:#f8fafc;">
+  <span style="font-size:0.88rem;color:#475569;">{{ read_only }}</span>
+</div>
+{% endif %}
+
 <!-- Sign-off -->
 <div class="pg-card mb-3" style="border-left:4px solid {% if wedding.counselling_completed %}#22c55e{% else %}#f59e0b{% endif %};">
   {% if wedding.counselling_completed %}
-    <strong style="color:#065f46;">Counselling is signed off.</strong>
+    <strong style="color:#065f46;">Counselling is complete and signed off.</strong>
     {% if is_open %}
     <form method="post" class="d-flex gap-2 mt-2 align-items-end">
       {% csrf_token %}

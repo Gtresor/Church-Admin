@@ -77,6 +77,24 @@
     color: #fff;
   }
   .dr-btn-primary:active { transform: translateY(0); }
+  .dr-btn-quiet {
+    padding: 0.35rem 0.75rem;
+    border-radius: 0.5rem;
+    border: 1px solid #e2e8f0;
+    background: #fff;
+    color: #4a5568;
+    font-weight: 500;
+    font-size: 0.8rem;
+    cursor: pointer;
+    transition: border-color 0.15s, color 0.15s;
+  }
+  .dr-btn-quiet:hover { border-color: #a0aec0; color: #2d3748; }
+  .dr-btn-quiet.is-danger:hover { border-color: #fc8181; color: #c53030; }
+  .dr-quiet-row {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem;
+    margin-top: 0.85rem; padding-top: 0.75rem; border-top: 1px dashed #e2e8f0;
+    font-size: 0.8rem; color: #718096;
+  }
   .dr-btn-outline {
     padding: 0.6rem 1.2rem;
     border-radius: 0.65rem;
@@ -292,14 +310,14 @@
             <div class="dr-label">Father</div>
             {% if item.father %}
               <div class="dr-value"><a href="{% url 'admin_person_detail' item.father.id %}" style="color:#667eea;">{{ item.father }}</a>{% if item.father.is_member %} <span style="font-size:0.72rem;color:#065f46;">member</span>{% endif %}</div>
-              <div style="font-size:0.82rem;color:#718096;">{{ item.father.phone|default:'' }} {{ item.father.email|default:'' }}</div>
+              <div style="font-size:0.82rem;color:#718096;">{{ item.father.phone|phone|default:'' }} {{ item.father.email|default:'' }}</div>
             {% else %}<div class="dr-value" style="color:#a0aec0;">Not named</div>{% endif %}
           </div>
           <div class="col-md-6">
             <div class="dr-label">Mother</div>
             {% if item.mother %}
               <div class="dr-value"><a href="{% url 'admin_person_detail' item.mother.id %}" style="color:#667eea;">{{ item.mother }}</a>{% if item.mother.is_member %} <span style="font-size:0.72rem;color:#065f46;">member</span>{% endif %}</div>
-              <div style="font-size:0.82rem;color:#718096;">{{ item.mother.phone|default:'' }} {{ item.mother.email|default:'' }}</div>
+              <div style="font-size:0.82rem;color:#718096;">{{ item.mother.phone|phone|default:'' }} {{ item.mother.email|default:'' }}</div>
             {% else %}<div class="dr-value" style="color:#a0aec0;">Not named</div>{% endif %}
           </div>
           {% if item.is_single_parent %}
@@ -339,10 +357,10 @@
   <div class="dr-card mb-3" style="border: 1.5px solid rgba(102, 126, 234, 0.2);">
     <div class="dr-section-title">Actions</div>
 
-    {% if item.status == 'Approved' %}
-    <form method="post" style="background:#f7f9fc;border-radius:0.85rem;padding:1.25rem;margin-bottom:1.25rem;border:1px solid #e2e8f0;">
+    {% if item.status == 'Approved' or item.status == 'Scheduled' %}
+    <form method="post" {% if item.status == 'Scheduled' %}class="collapse" id="rescheduleBox" {% endif %}style="background:#f7f9fc;border-radius:0.85rem;padding:1.25rem;margin-bottom:1.25rem;border:1px solid #e2e8f0;">
       {% csrf_token %}
-      <strong style="color:#2d3748;display:block;margin-bottom:0.75rem;">Schedule Dedication</strong>
+      <strong style="color:#2d3748;display:block;margin-bottom:0.75rem;">{% if item.status == 'Scheduled' %}Move to a new date{% else %}Schedule Dedication{% endif %}</strong>
       {% if dedication_slots %}
       <div class="row g-3">
         <div class="col-md-5">
@@ -350,7 +368,7 @@
           <select name="available_slot" class="dr-select" required>
             <option value="">Select a church date</option>
             {% for slot in dedication_slots %}
-            <option value="{{ slot.id }}">{{ slot.date|date:'D, d M Y' }}{% if slot.time %} at {{ slot.time|time:'H:i' }}{% endif %}</option>
+            <option value="{{ slot.id }}" {% if item.available_slot_id == slot.id %}selected{% endif %}>{{ slot.date|date:'D, d M Y' }}{% if slot.time %} at {{ slot.time|time:'H:i' }}{% endif %}</option>
             {% endfor %}
           </select>
         </div>
@@ -364,7 +382,7 @@
           </select>
         </div>
         <div class="col-md-3 d-flex align-items-end">
-          <button class="dr-btn-primary w-100" name="action" value="schedule">Schedule</button>
+          <button class="dr-btn-primary w-100" name="action" value="schedule">{% if item.status == 'Scheduled' %}Save new date{% else %}Schedule{% endif %}</button>
         </div>
       </div>
       <p class="mb-0 mt-2" style="font-size:0.8rem;color:#718096;">The child must be {{ max_child_age }} or younger on the chosen date.</p>
@@ -386,7 +404,7 @@
           <button class="dr-btn-success" name="action" value="approve">Approve</button>
           {% endif %}
         {% endif %}
-        {% if item.status == 'Pending' or item.status == 'Approved' %}
+        {% if item.status == 'Pending' %}
           <button type="button" class="dr-btn-danger" data-bs-toggle="modal" data-bs-target="#dedicationRejectModal">Reject</button>
         {% endif %}
         {% if item.status == 'Scheduled' %}
@@ -407,6 +425,27 @@
           <span style="color:#718096;font-size:0.9rem;">This request is cancelled.</span>
         {% endif %}
       </div>
+
+      {% if item.status == 'Approved' or item.status == 'Scheduled' %}
+      <div class="dr-quiet-row">
+        <span>Changed your mind?</span>
+        {% if item.status == 'Scheduled' %}
+        <button type="button" class="dr-btn-quiet" data-bs-toggle="collapse" data-bs-target="#rescheduleBox" aria-expanded="false" aria-controls="rescheduleBox">Reschedule</button>
+        {% endif %}
+        <button type="button" class="dr-btn-quiet is-danger" data-bs-toggle="modal" data-bs-target="#dedicationRejectModal">Decline request</button>
+      </div>
+      {% elif item.status == 'Cancelled' or item.status == 'Rejected' %}
+      <div class="dr-quiet-row">
+        {% if dedication_conflict %}
+        <span style="color:#991b1b;">It cannot be approved again: {{ item.child }} already has a dedication that is {{ dedication_conflict.status|lower }}.</span>
+        {% elif approve_block %}
+        <span style="color:#991b1b;">It cannot be approved again: {{ approve_block }}</span>
+        {% else %}
+        <span>The office can still approve it.</span>
+        <button class="dr-btn-quiet" name="action" value="approve">Approve again</button>
+        {% endif %}
+      </div>
+      {% endif %}
     </form>
   </div>
 
@@ -594,8 +633,9 @@
       <form method="post">
         {% csrf_token %}
         <input type="hidden" name="action" value="reject">
-        <div class="dr-modal-header"><h5 class="modal-title">Reject Dedication Request</h5></div>
+        <div class="dr-modal-header"><h5 class="modal-title">{% if item.status == 'Pending' %}Reject{% else %}Decline{% endif %} Dedication Request</h5></div>
         <div class="dr-modal-body">
+          {% if item.status == 'Scheduled' %}<p style="font-size:0.85rem;color:#718096;">The dedication date will be cleared and the officiant told. You can approve it again later.</p>{% endif %}
           <label class="dr-label">Reason (the family sees this and can correct the request)</label>
           <textarea name="admin_comment" class="dr-input" rows="4" required></textarea>
         </div>

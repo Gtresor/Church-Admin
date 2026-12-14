@@ -279,11 +279,15 @@
             </button>
           </div>
         </div>
+        <div style="text-align:right;margin:-0.5rem 0 1rem 0;font-size:0.82rem;">
+          <a href="{% url 'password_reset' %}" style="color:#667eea;text-decoration:none;font-weight:600;">Forgot password?</a>
+        </div>
         <button class="btn-signin" type="submit">Sign In</button>
       </form>
 
       <div class="login-footer">
         No account yet? <a href="{% url 'member_register' %}">Create member account</a>
+        <div style="margin-top:0.6rem;font-size:0.78rem;"><a href="{% url 'privacy_notice' %}" style="font-weight:500;">How we use your personal data</a></div>
       </div>
     </div>
 

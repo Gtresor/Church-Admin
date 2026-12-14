@@ -15,6 +15,10 @@
 <p style="font-size:14px;color:#4a5568;line-height:1.6;margin:0 0 20px 0;">
   The baby dedication service for <strong>{{ child_name }}</strong> has been <strong style="color:#276749;">scheduled</strong>!
 </p>
+{% elif status_label == "rescheduled" %}
+<p style="font-size:14px;color:#4a5568;line-height:1.6;margin:0 0 20px 0;">
+  The baby dedication service for <strong>{{ child_name }}</strong> has been <strong style="color:#276749;">moved to a new date</strong>. The new details are below.
+</p>
 {% elif status_label == "completed" %}
 <p style="font-size:14px;color:#4a5568;line-height:1.6;margin:0 0 20px 0;">
   The baby dedication for <strong>{{ child_name }}</strong> has been marked as <strong>completed</strong>.
@@ -26,7 +30,7 @@
 </p>
 {% endif %}
 
-{% if dedication.dedication_date and status_label == "scheduled" %}
+{% if dedication.dedication_date and status_label == "scheduled" or dedication.dedication_date and status_label == "rescheduled" %}
 <div style="background:#f0fff4;border-left:4px solid #38a169;border-radius:6px;padding:16px 20px;margin:0 0 24px 0;">
   <table style="font-size:13px;color:#276749;" cellpadding="0" cellspacing="0">
     <tr><td style="padding:3px 0;width:80px;font-weight:600;">Date</td><td>{{ dedication.dedication_date|date:"l, d F Y" }}</td></tr>
@@ -35,7 +39,7 @@
 </div>
 {% endif %}
 
-{% if dedication.admin_comment and status_label == "declined" %}
+{% if dedication.admin_comment and status_label == "declined" or dedication.admin_comment and status_label == "cancelled" %}
 <div style="background:#fff5f5;border-left:4px solid #fc8181;border-radius:6px;padding:16px 20px;margin:0 0 24px 0;">
   <p style="margin:0 0 6px 0;font-size:12px;font-weight:700;color:#c53030;text-transform:uppercase;letter-spacing:0.05em;">Note from Administration</p>
   <p style="margin:0;font-size:13px;color:#742a2a;line-height:1.6;">{{ dedication.admin_comment }}</p>

@@ -43,7 +43,7 @@
       <select name="person_id" class="pg-select">
         <option value="">Choose a member without an account…</option>
         {% for person in members %}
-        <option value="{{ person.id }}" {% if form_data.person_id == person.id|stringformat:'s' %}selected{% endif %}>{{ person.first_name }} {{ person.last_name }}{% if person.phone %} · {{ person.phone }}{% endif %}</option>
+        <option value="{{ person.id }}" {% if form_data.person_id == person.id|stringformat:'s' %}selected{% endif %}>{{ person.first_name }} {{ person.last_name }}{% if person.phone %} · {{ person.phone|phone }}{% endif %}</option>
         {% endfor %}
       </select>
       {% else %}

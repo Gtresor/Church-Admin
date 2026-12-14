@@ -43,8 +43,9 @@
   {% include 'pastor/_items.html' with items=today_items show_date=False %}
 </div>
 <div class="pg-card">
-  <div class="pg-section-title">Next 7 days</div>
-  {% include 'pastor/_items.html' with items=week_items show_date=True %}
+  <div class="pg-section-title">Upcoming events{% if upcoming_items %} <span style="font-weight:500;color:#a0aec0;font-size:0.85rem;">({{ upcoming_items|length }})</span>{% endif %}</div>
+  <p style="font-size:0.82rem;color:#718096;margin-top:-0.25rem;">All your future engagements, nearest first.</p>
+  {% include 'pastor/_items.html' with items=upcoming_items show_date=True %}
 </div>
 
 </div>

@@ -15,10 +15,10 @@
               <div style="font-weight:700;font-size:1.05rem;color:#1a202c;">{{ p.person }}</div>
               <table class="table table-sm mb-0 mt-2" style="font-size:0.9rem;">
                 <tr><th style="width:110px;color:#4a5568;">Age</th>
-                    <td>{{ p.age }} years{% if p.age_at_wedding is not None and p.age_at_wedding != p.age %} ({{ p.age_at_wedding }} on the wedding day){% endif %}</td></tr>
+                    <td>{% if p.age is None %}Not recorded{% else %}{{ p.age }} years{% endif %}{% if p.age_at_wedding is not None and p.age_at_wedding != p.age %} ({{ p.age_at_wedding }} on the wedding day){% endif %}</td></tr>
                 <tr><th style="color:#4a5568;">Born</th><td>{{ p.person.date_of_birth|date:"d M Y" }}</td></tr>
                 <tr><th style="color:#4a5568;">Phone</th>
-                    <td>{% if p.person.phone %}<a href="tel:{{ p.person.phone }}">{{ p.person.phone }}</a>{% else %}<span style="color:#a0aec0;">Not given</span>{% endif %}</td></tr>
+                    <td>{% if p.person.phone %}<a href="tel:{{ p.person.phone }}">{{ p.person.phone|phone }}</a>{% else %}<span style="color:#a0aec0;">Not given</span>{% endif %}</td></tr>
                 <tr><th style="color:#4a5568;">Email</th>
                     <td>{% if p.person.email %}<a href="mailto:{{ p.person.email }}">{{ p.person.email }}</a>{% else %}<span style="color:#a0aec0;">Not given</span>{% endif %}</td></tr>
                 <tr><th style="color:#4a5568;">Church</th><td>{{ p.church }}</td></tr>

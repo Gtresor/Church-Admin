@@ -4,7 +4,7 @@ One phone number and one email address belong to one person in the whole system.
 A phone number or email is "in use" when any person record, login account or officiant already holds it,
 other than the one being saved. A person, their member login and their pastor profile count as one owner,
 so a member's login may carry the same email as their person record.
-Phone numbers are compared by their digits, so 0788 123 456, +250788123456 and 250788123456 are the same number.
+Phone numbers are compared in their stored form, so 0788 123 456, +250788123456 and 250788123456 are the same number.
 Emergency contact phones are not covered: one parent may be the emergency contact of several people.
 """
 import re
@@ -12,19 +12,16 @@ import re
 from django.contrib.auth.models import User
 
 from base.models import MemberAccount, Officiant, Person
+from base.services.phones import parse_phone
 
 PHONE_IN_USE = "This phone number is already used by someone else in the system."
 EMAIL_IN_USE = "This email address is already used by someone else in the system."
 
 
 def phone_key(value):
-	"""The comparable form of a phone number: its digits, without the Rwandan country code or leading 0."""
-	digits = re.sub(r"\D", "", value or "")
-	if len(digits) == 12 and digits.startswith("250"):
-		return digits[3:]
-	if len(digits) == 10 and digits.startswith("0"):
-		return digits[1:]
-	return digits
+	"""The comparable form of a phone number: its stored form (+250788123456), or its digits when it is not valid."""
+	stored, error = parse_phone(value)
+	return re.sub(r"\D", "", value or "") if error else stored
 
 
 class Owner:
@@ -69,6 +66,34 @@ def email_in_use(email, person=None, user=None, officiant=None, owner=None):
 		Person.objects.filter(email__iexact=email).exclude(id__in=owner.persons).exists()
 		or User.objects.filter(email__iexact=email).exclude(id__in=owner.users).exists()
 	)
+
+
+def phone_holder(phone, person=None, user=None, officiant=None):
+	"""The person (or officiant) other than the owner who already has this number, or None."""
+	key = phone_key(phone)
+	if not key:
+		return None
+	owner = Owner(person=person, user=user, officiant=officiant)
+	for model, excluded in ((Person, owner.persons), (Officiant, owner.officiants)):
+		for record in model.objects.exclude(phone="").exclude(id__in=excluded).only("id", "phone", "first_name", "last_name"):
+			if phone_key(record.phone) == key:
+				return record
+	return None
+
+
+def email_holder(email, person=None, user=None, officiant=None):
+	"""Who already has this email: a person, or for a login its person or officiant when it has one."""
+	email = (email or "").strip()
+	if not email:
+		return None
+	owner = Owner(person=person, user=user, officiant=officiant)
+	holder = Person.objects.filter(email__iexact=email).exclude(id__in=owner.persons).first()
+	if holder is None:
+		login = User.objects.filter(email__iexact=email).exclude(id__in=owner.users).first()
+		if login is not None:
+			holder = (getattr(getattr(login, "member_account", None), "person", None)
+					  or getattr(login, "officiant_profile", None) or login)
+	return holder
 
 
 def contact_errors(phone=None, email=None, person=None, user=None, officiant=None):

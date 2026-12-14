@@ -157,12 +157,14 @@ def unavailability_on(officiant, day):
 	return OfficiantUnavailability.objects.filter(officiant=officiant, start_date__lte=day, end_date__gte=day).first()
 
 
-def check_officiant(officiant, day, time=None, exclude=None):
+def check_officiant(officiant, day, time=None, exclude=None, shared_slot=None):
 	"""
 	Can this pastor take on something on `day` at `time`? Returns (blockers, warnings).
 	Blocked: the pastor marked the day unavailable, or already has something at the same time.
 	Warned: the pastor has other things that day at another (or unknown) time.
 	`exclude` is the record being (re)scheduled, so it does not clash with itself.
+	`shared_slot` is the baptism or dedication date being booked: one service day hosts many candidates
+	or families, so others on that same date are the same service, not a clash.
 	"""
 	blockers, warnings = [], []
 	if officiant is None or day is None:
@@ -179,6 +181,9 @@ def check_officiant(officiant, day, time=None, exclude=None):
 			continue
 		if item.status in (SacramentStatus.COMPLETED, SacramentStatus.MARRIED, CounsellingSession.HELD):
 			continue
+		if (shared_slot is not None and item.kind in ("baptism", "dedication")
+				and getattr(item.record, "available_slot_id", None) == shared_slot.pk):
+			continue  # same baptism / dedication service: many people are baptised or dedicated together
 		if time is not None and item.time == time:
 			blockers.append(f"{officiant} already has {item.title.lower()} at {item.time_label} that day.")
 		else:

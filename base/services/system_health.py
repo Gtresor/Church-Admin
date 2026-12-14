@@ -34,8 +34,27 @@ class Check:
 
 
 # ---------------------------------------------------------------------------
-# Backups (SQLite file copies in <project>/backups)
+# Backups (<project>/backups): one zip with the database and every uploaded file
 # ---------------------------------------------------------------------------
+
+BACKUP_PATTERNS = ("backup-*.zip", "db-*.sqlite3")  # db-*.sqlite3: older database-only backups
+
+RESTORE_NOTE = """Church records system backup, made {when}.
+
+Contents
+  db.sqlite3   the database (every record, account and the activity log)
+  media/       uploaded files: certificates, QR codes, photos, health and civil documents, signatures
+
+How to restore
+  1. Stop the web server.
+  2. Keep a copy of the current db.sqlite3 and media folder, in case you need them.
+  3. Put db.sqlite3 from this zip in the project folder, replacing the old one.
+  4. Put the media folder from this zip in the project folder, replacing the old one.
+  5. Start the server again and sign in to check the records.
+
+This file holds personal data. Store it somewhere safe and away from this computer.
+"""
+
 
 def backup_dir():
 	return Path(settings.BASE_DIR) / "backups"
@@ -45,33 +64,75 @@ def list_backups():
 	folder = backup_dir()
 	if not folder.exists():
 		return []
-	files = sorted(folder.glob("db-*.sqlite3"), key=lambda f: f.stat().st_mtime, reverse=True)
+	files = {f for pattern in BACKUP_PATTERNS for f in folder.glob(pattern)}
+	files = sorted(files, key=lambda f: f.stat().st_mtime, reverse=True)
 	return [
-		{"name": f.name, "size": f.stat().st_size,
+		{"name": f.name, "size": f.stat().st_size, "has_files": f.suffix == ".zip",
 		 "when": datetime.fromtimestamp(f.stat().st_mtime, tz=timezone.get_current_timezone())}
 		for f in files
 	]
 
 
-def create_backup():
-	"""Copy the live SQLite database safely (SQLite's online backup), keeping the newest BACKUPS_KEPT copies."""
+def _copy_database(target):
+	"""SQLite's online backup: a consistent copy, safe while the site is in use."""
 	db = settings.DATABASES["default"]
 	if db["ENGINE"] != "django.db.backends.sqlite3":
 		raise RuntimeError("Built-in backups only support the SQLite database.")
-	folder = backup_dir()
-	folder.mkdir(exist_ok=True)
-	target = folder / f"db-{timezone.localtime():%Y%m%d-%H%M%S}.sqlite3"
 	if connection.in_atomic_block:
 		raise RuntimeError("A backup cannot run inside a database transaction.")
 	connection.ensure_connection()
 	copy = sqlite3.connect(str(target))
 	try:
-		connection.connection.backup(copy)  # SQLite online backup: safe while the site is in use
+		connection.connection.backup(copy)
 	finally:
 		copy.close()
+
+
+def create_backup():
+	"""
+	Zip a safe copy of the database with every uploaded file, keeping the newest BACKUPS_KEPT backups.
+	Returns (path of the zip, uploaded files that could not be read and were left out).
+	"""
+	import tempfile
+	import zipfile
+
+	folder = backup_dir()
+	folder.mkdir(exist_ok=True)
+	now = timezone.localtime()
+	target = folder / f"backup-{now:%Y%m%d-%H%M%S}.zip"
+	partial = target.with_suffix(".zip.part")  # never listed, so a half-written zip is never offered
+	media_root = Path(settings.MEDIA_ROOT)
+	with tempfile.TemporaryDirectory() as work:
+		db_copy = Path(work) / "db.sqlite3"
+		_copy_database(db_copy)
+		try:
+			with zipfile.ZipFile(partial, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+				archive.write(db_copy, "db.sqlite3")
+				skipped = []
+				if media_root.exists():
+					for path in sorted(media_root.rglob("*")):
+						if not path.is_file():
+							continue
+						name = (Path("media") / path.relative_to(media_root)).as_posix()
+						try:
+							data = path.read_bytes()  # read first: a failed read must not leave half an entry
+						except OSError:
+							skipped.append(name)  # e.g. a cloud-only OneDrive file that cannot be downloaded now
+							continue
+						info = zipfile.ZipInfo(name, date_time=datetime.fromtimestamp(path.stat().st_mtime).timetuple()[:6])
+						info.compress_type = zipfile.ZIP_DEFLATED
+						archive.writestr(info, data)
+				note = RESTORE_NOTE.format(when=f"{now:%d %B %Y at %H:%M}")
+				if skipped:
+					note += ("\nThese uploaded files could not be read when the backup was made, so they are NOT in it:\n"
+							 + "".join(f"  {name}\n" for name in skipped))
+				archive.writestr("RESTORE.txt", note)
+			partial.replace(target)
+		finally:
+			partial.unlink(missing_ok=True)
 	for old in list_backups()[BACKUPS_KEPT:]:
 		(folder / old["name"]).unlink(missing_ok=True)
-	return target
+	return target, skipped
 
 
 # ---------------------------------------------------------------------------

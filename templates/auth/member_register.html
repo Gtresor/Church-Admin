@@ -287,56 +287,75 @@
 
       <form method="post" novalidate>
         {% csrf_token %}
-        <input type="hidden" id="registerPersonId" name="person_id" value="{{ form_data.person_id|default:'' }}">
-        <input type="hidden" id="registerLookupMethod" name="lookup_method" value="{{ form_data.lookup_method|default:'phone' }}">
+        <input type="hidden" id="registerLookupMethod" value="phone">
 
         <!-- Member Verification -->
-        <div class="section-card">
-          <h6>Find Your Member Record</h6>
+        <div class="section-card{% if verified_person %} d-none{% endif %}" id="lookupSection">
+          <h6>1. Find Your Member Record</h6>
           <p class="form-text mb-3">Choose how you want to verify your member record.</p>
           <div class="lookup-methods" role="radiogroup" aria-label="Verification method">
             <div class="lookup-method">
-              <input id="lookupMethodPhone" type="radio" name="lookup_method_choice" value="phone" {% if form_data.lookup_method != 'email' %}checked{% endif %}>
+              <input id="lookupMethodPhone" type="radio" name="lookup_method_choice" value="phone" checked>
               <label for="lookupMethodPhone">Use Phone Number</label>
             </div>
             <div class="lookup-method">
-              <input id="lookupMethodEmail" type="radio" name="lookup_method_choice" value="email" {% if form_data.lookup_method == 'email' %}checked{% endif %}>
+              <input id="lookupMethodEmail" type="radio" name="lookup_method_choice" value="email">
               <label for="lookupMethodEmail">Use Email Address</label>
             </div>
           </div>
           <div class="row g-3 align-items-end">
             <div id="phoneLookupField" class="col-md-10">
               <label class="form-label">Registered Phone</label>
-              <input id="registerPhoneLookup" type="text" name="phone" class="form-control" value="{{ form_data.phone|default:'' }}" placeholder="e.g. 078XXXXXXX">
+              <input id="registerPhoneLookup" type="text" class="form-control" placeholder="e.g. 0788 123 456" autocomplete="tel">
             </div>
             <div id="emailLookupField" class="col-md-10 d-none">
               <label class="form-label">Registered Email</label>
-              <input id="registerEmailLookup" type="email" name="email" class="form-control" value="{{ form_data.email|default:'' }}" placeholder="name@example.com">
+              <input id="registerEmailLookup" type="email" class="form-control" placeholder="name@example.com" autocomplete="email">
             </div>
             <div class="col-md-2">
               <button id="findMemberBtn" class="btn-submit lookup-btn" type="button">Continue</button>
             </div>
           </div>
           <div id="memberLookupStatus" class="lookup-status" role="status" aria-live="polite"></div>
+          <p class="form-text mt-2 mb-0">We email a one-time code to the address on your member record, so only you can create this account.</p>
+        </div>
+
+        <!-- One-time code -->
+        <div class="section-card d-none" id="codeSection">
+          <h6>2. Enter the Code We Emailed You</h6>
+          <p class="form-text mb-3" id="codeSentTo"></p>
+          <div class="row g-3 align-items-end">
+            <div class="col-md-6">
+              <label class="form-label" for="signupCode">6-digit code</label>
+              <input id="signupCode" type="text" class="form-control" inputmode="numeric" maxlength="7" autocomplete="one-time-code" placeholder="123456">
+            </div>
+            <div class="col-md-3">
+              <button id="verifyCodeBtn" class="btn-submit lookup-btn" type="button">Verify</button>
+            </div>
+            <div class="col-md-3">
+              <button id="resendCodeBtn" class="btn-submit lookup-btn" type="button" style="background:#edf2f7;color:#4a5568;">New code</button>
+            </div>
+          </div>
+          <div id="codeStatus" class="lookup-status" role="status" aria-live="polite"></div>
         </div>
 
         <!-- Automatically filled identity -->
-        <div class="section-card d-none" id="memberProfileSection">
-          <h6>Verified Member Information</h6>
+        <div class="section-card{% if not verified_person %} d-none{% endif %}" id="memberProfileSection">
+          <h6>3. Your Member Record</h6>
           <div class="row g-3">
-            <div class="col-md-4"><label class="form-label">First Name</label><input id="memberFirstName" type="text" class="form-control" readonly value="{{ form_data.first_name|default:'' }}"></div>
-            <div class="col-md-4"><label class="form-label">Last Name</label><input id="memberLastName" type="text" class="form-control" readonly value="{{ form_data.last_name|default:'' }}"></div>
-            <div class="col-md-4"><label class="form-label">Date of Birth</label><input id="memberDateOfBirth" type="date" class="form-control" readonly value="{{ form_data.date_of_birth|default:'' }}"></div>
-            <div class="col-md-4"><label class="form-label">Gender</label><input id="memberGender" type="text" class="form-control" readonly value="{{ form_data.gender|default:'' }}"></div>
-            <div class="col-md-4"><label class="form-label">District</label><input id="memberDistrict" type="text" class="form-control" readonly value="{{ form_data.district|default:'' }}"></div>
-            <div class="col-md-4"><label class="form-label">Phone</label><input id="memberPhone" type="text" class="form-control" readonly value="{{ form_data.phone|default:'' }}"></div>
-            <div class="col-md-4"><label class="form-label">Email</label><input id="memberEmail" type="text" class="form-control" readonly value="{{ form_data.email|default:'' }}"></div>
+            <div class="col-md-4"><label class="form-label">First Name</label><input id="memberFirstName" type="text" class="form-control" readonly value="{{ verified_person.first_name|default:'' }}"></div>
+            <div class="col-md-4"><label class="form-label">Last Name</label><input id="memberLastName" type="text" class="form-control" readonly value="{{ verified_person.last_name|default:'' }}"></div>
+            <div class="col-md-4"><label class="form-label">Date of Birth</label><input id="memberDateOfBirth" type="date" class="form-control" readonly value="{{ verified_person.date_of_birth|default:'' }}"></div>
+            <div class="col-md-4"><label class="form-label">Gender</label><input id="memberGender" type="text" class="form-control" readonly value="{{ verified_person.gender|default:'' }}"></div>
+            <div class="col-md-4"><label class="form-label">District</label><input id="memberDistrict" type="text" class="form-control" readonly value="{{ verified_person.district|default:'' }}"></div>
+            <div class="col-md-4"><label class="form-label">Phone</label><input id="memberPhone" type="text" class="form-control" readonly value="{{ verified_person.phone|default:'' }}"></div>
+            <div class="col-md-4"><label class="form-label">Email</label><input id="memberEmail" type="text" class="form-control" readonly value="{{ verified_person.email|default:'' }}"></div>
           </div>
         </div>
 
         <!-- Account Security -->
-        <div class="section-card d-none" id="accountSecuritySection">
-          <h6>Account Security</h6>
+        <div class="section-card{% if not verified_person %} d-none{% endif %}" id="accountSecuritySection">
+          <h6>4. Choose Your Sign-in Details</h6>
           <div class="row g-3">
             <div class="col-md-4">
               <label class="form-label">Username</label>
@@ -345,7 +364,7 @@
             <div class="col-md-4">
               <label class="form-label">Password</label>
               <div class="input-group-custom">
-                <input id="registerPasswordInput" type="password" name="password" class="form-control" required>
+                <input id="registerPasswordInput" type="password" name="password" class="form-control" autocomplete="new-password" required>
                 <button class="password-toggle-btn" type="button" id="toggleRegisterPasswordBtn" aria-label="Show password" aria-pressed="false">
                   <svg id="registerEyeOpenIcon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12z"/><circle cx="12" cy="7" r="3"/></svg>
                   <svg id="registerEyeClosedIcon" class="d-none" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 20C5 20 1 12 1 12a21.83 21.83 0 0 1 5.06-6.94"/><path d="M9.9 4.24A10.94 10.94 0 0 1 12 4c7 0 11 8 11 8a21.82 21.82 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
@@ -363,13 +382,22 @@
               </div>
             </div>
           </div>
+
+          <p class="form-text mt-2 mb-3">At least 8 characters, not only numbers, not a common password and not close to your name or username.</p>
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" name="privacy_consent" id="privacyConsent" required>
+            <label class="form-check-label" for="privacyConsent" style="font-size:0.88rem;">
+              I have read the <a href="{% url 'privacy_notice' %}" target="_blank" rel="noopener">privacy notice</a> and agree that the church
+              keeps and uses my personal data as it describes.
+            </label>
+          </div>
         </div>
 
-        <button id="createAccountBtn" class="btn-submit" type="submit" disabled>Create Account</button>
+        <button id="createAccountBtn" class="btn-submit" type="submit" {% if not verified_person %}disabled{% endif %}>Create Account</button>
       </form>
 
       <div class="register-footer">
-        Already have an account? <a href="{% url 'login' %}">Sign in</a>
+        Already have an account? <a href="{% url 'login' %}">Sign in</a> &middot; <a href="{% url 'privacy_notice' %}">Privacy notice</a>
       </div>
     </div>
 
@@ -379,10 +407,11 @@
   <script>
     (() => {
       var lookupUrl = "{% url 'member_account_lookup' %}";
+      var verifyUrl = "{% url 'member_account_verify' %}";
+      var csrfToken = document.querySelector('input[name="csrfmiddlewaretoken"]').value;
       var phoneInput = document.getElementById('registerPhoneLookup');
       var emailInput = document.getElementById('registerEmailLookup');
       var findButton = document.getElementById('findMemberBtn');
-      var personIdInput = document.getElementById('registerPersonId');
       var statusElement = document.getElementById('memberLookupStatus');
       var createButton = document.getElementById('createAccountBtn');
       var lookupMethodInput = document.getElementById('registerLookupMethod');
@@ -390,6 +419,13 @@
       var emailMethod = document.getElementById('lookupMethodEmail');
       var phoneField = document.getElementById('phoneLookupField');
       var emailField = document.getElementById('emailLookupField');
+      var lookupSection = document.getElementById('lookupSection');
+      var codeSection = document.getElementById('codeSection');
+      var codeInput = document.getElementById('signupCode');
+      var codeSentTo = document.getElementById('codeSentTo');
+      var codeStatus = document.getElementById('codeStatus');
+      var verifyButton = document.getElementById('verifyCodeBtn');
+      var resendButton = document.getElementById('resendCodeBtn');
       var profileSection = document.getElementById('memberProfileSection');
       var securitySection = document.getElementById('accountSecuritySection');
 
@@ -399,12 +435,12 @@
         emailField.classList.toggle('d-none', method !== 'email');
         phoneInput.disabled = method !== 'phone';
         emailInput.disabled = method !== 'email';
-        clearProfile();
+        resetSteps();
       }
 
-      function setStatus(message, type) {
-        statusElement.textContent = message;
-        statusElement.className = 'lookup-status' + (type ? ' ' + type : '');
+      function setStatus(element, message, type) {
+        element.textContent = message;
+        element.className = 'lookup-status' + (type ? ' ' + type : '');
       }
 
       function setField(id, value) {
@@ -412,61 +448,87 @@
         if (field) field.value = value || '';
       }
 
-      function clearProfile() {
-        personIdInput.value = '';
-        ['memberFirstName', 'memberLastName', 'memberDateOfBirth', 'memberGender',
-         'memberDistrict', 'memberPhone', 'memberEmail'].forEach(function(id) { setField(id, ''); });
+      function resetSteps() {
         createButton.disabled = true;
+        codeSection.classList.add('d-none');
         profileSection.classList.add('d-none');
         securitySection.classList.add('d-none');
+        codeInput.value = '';
+        setStatus(codeStatus, '');
       }
 
-      async function findMember() {
+      async function post(url, fields) {
+        var body = new URLSearchParams(fields);
+        var response = await fetch(url, {
+          method: 'POST',
+          headers: { 'Accept': 'application/json', 'X-CSRFToken': csrfToken },
+          credentials: 'same-origin',
+          body: body
+        });
+        var data = await response.json();
+        return { ok: response.ok, status: response.status, data: data };
+      }
+
+      async function sendCode() {
         var method = lookupMethodInput.value;
         var phone = method === 'phone' ? phoneInput.value.trim() : '';
         var email = method === 'email' ? emailInput.value.trim() : '';
         if (!phone && !email) {
-          clearProfile();
-          setStatus(method === 'phone'
+          resetSteps();
+          setStatus(statusElement, method === 'phone'
             ? 'Enter your registered phone number.'
             : 'Enter your registered email address.', 'error');
           return;
         }
-
-        clearProfile();
+        resetSteps();
         findButton.disabled = true;
-        findButton.textContent = 'Finding...';
-        setStatus('Searching your member record...');
-
-        var params = new URLSearchParams();
-        if (phone) params.set('phone', phone);
-        if (email) params.set('email', email);
-
+        resendButton.disabled = true;
+        findButton.textContent = 'Sending...';
+        setStatus(statusElement, 'Looking for your member record...');
         try {
-          var response = await fetch(lookupUrl + '?' + params.toString(), {
-            headers: { 'Accept': 'application/json' },
-            credentials: 'same-origin'
-          });
-          var data = await response.json();
-          if (!response.ok) {
-            if (response.status === 409 && data.login_url) {
-              statusElement.className = 'lookup-status error';
-              statusElement.textContent = '';
-              var message = document.createTextNode(data.error + ' ');
+          var fields = {};
+          if (phone) fields.phone = phone;
+          if (email) fields.email = email;
+          var result = await post(lookupUrl, fields);
+          if (!result.ok) {
+            setStatus(statusElement, result.data.error || 'Member record not found.', 'error');
+            if (result.status === 409 && result.data.login_url) {
               var loginLink = document.createElement('a');
-              loginLink.href = data.login_url;
-              loginLink.textContent = 'Log in';
+              loginLink.href = result.data.login_url;
+              loginLink.textContent = ' Log in';
               loginLink.style.fontWeight = '700';
-              statusElement.appendChild(message);
               statusElement.appendChild(loginLink);
-              findButton.disabled = false;
-              findButton.textContent = 'Find';
-              return;
             }
-            throw new Error(data.error || 'Member record not found.');
+            return;
           }
+          setStatus(statusElement, 'Member record found.', 'success');
+          codeSentTo.textContent = 'We sent a 6-digit code to ' + result.data.sent_to + '. It works for 10 minutes. Check the spam folder if you do not see it.';
+          codeSection.classList.remove('d-none');
+          codeInput.focus();
+        } catch (error) {
+          setStatus(statusElement, 'Something went wrong. Please try again.', 'error');
+        } finally {
+          findButton.disabled = false;
+          resendButton.disabled = false;
+          findButton.textContent = 'Continue';
+        }
+      }
 
-          personIdInput.value = data.person_id;
+      async function verifyCode() {
+        var code = codeInput.value.replace(/\s/g, '');
+        if (!/^\d{6}$/.test(code)) {
+          setStatus(codeStatus, 'Enter the 6-digit code from the email.', 'error');
+          return;
+        }
+        verifyButton.disabled = true;
+        setStatus(codeStatus, 'Checking...');
+        try {
+          var result = await post(verifyUrl, { code: code });
+          if (!result.ok) {
+            setStatus(codeStatus, result.data.error || 'That code is not correct.', 'error');
+            return;
+          }
+          var data = result.data;
           setField('memberFirstName', data.first_name);
           setField('memberLastName', data.last_name);
           setField('memberDateOfBirth', data.date_of_birth);
@@ -474,24 +536,29 @@
           setField('memberDistrict', data.district);
           setField('memberPhone', data.phone);
           setField('memberEmail', data.email);
-          createButton.disabled = false;
+          lookupSection.classList.add('d-none');
+          codeSection.classList.add('d-none');
           profileSection.classList.remove('d-none');
           securitySection.classList.remove('d-none');
-          setStatus('Member verified: ' + data.first_name + ' ' + data.last_name + '.', 'success');
+          createButton.disabled = false;
         } catch (error) {
-          setStatus(error.message, 'error');
+          setStatus(codeStatus, 'Something went wrong. Please try again.', 'error');
         } finally {
-          findButton.disabled = false;
-          findButton.textContent = 'Find';
+          verifyButton.disabled = false;
         }
       }
 
-      findButton.addEventListener('click', findMember);
-      phoneInput.addEventListener('input', clearProfile);
-      emailInput.addEventListener('input', clearProfile);
+      findButton.addEventListener('click', sendCode);
+      resendButton.addEventListener('click', sendCode);
+      verifyButton.addEventListener('click', verifyCode);
+      codeInput.addEventListener('keydown', function(event) {
+        if (event.key === 'Enter') { event.preventDefault(); verifyCode(); }
+      });
+      phoneInput.addEventListener('input', resetSteps);
+      emailInput.addEventListener('input', resetSteps);
       phoneMethod.addEventListener('change', function() { setLookupMethod('phone'); });
       emailMethod.addEventListener('change', function() { setLookupMethod('email'); });
-      setLookupMethod(lookupMethodInput.value === 'email' ? 'email' : 'phone');
+      {% if not verified_person %}setLookupMethod('phone');{% endif %}
 
       function setupPasswordToggle(btnId, inputId, openId, closedId) {
         var btn = document.getElementById(btnId);

@@ -27,8 +27,12 @@ from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 
 from . import notifications
+from django.core.cache import cache
+from django.views.decorators.http import require_POST
+from .services import security
+from .services.phones import format_phone, normalize_phone, parse_phone, phone_country, phone_search_digits
 from .services.contacts import contact_error as _contact_taken
-from .services.contacts import contact_errors, email_in_use, phone_key
+from .services.contacts import contact_errors, email_holder, email_in_use, phone_holder, phone_key
 from .services import deletion
 from ._log import log, notify_member, notify_officiant
 from .decorators import member_required, staff_required
@@ -58,6 +62,9 @@ WEDDING_FIXED_DESIGN_TEMPLATE = "wedding_og"
 
 # A baptism that has taken place is a historical record: it can no longer be cancelled.
 BAPTISM_CANCELLABLE_STATUSES = {SacramentStatus.PENDING, SacramentStatus.APPROVED, SacramentStatus.SCHEDULED}
+# The office can change its mind: approve a request it declined or cancelled, and decline one it had accepted.
+APPROVABLE_STATUSES = {SacramentStatus.PENDING, SacramentStatus.REJECTED, SacramentStatus.CANCELLED}
+DECLINABLE_STATUSES = {SacramentStatus.PENDING, SacramentStatus.APPROVED, SacramentStatus.SCHEDULED}
 # A member may submit a fresh request once the previous one was cancelled or rejected.
 BAPTISM_RESUBMITTABLE_STATUSES = {SacramentStatus.CANCELLED, SacramentStatus.REJECTED}
 MEMBER_DELETABLE_REQUEST_STATUSES = {SacramentStatus.PENDING, SacramentStatus.REJECTED}
@@ -116,11 +123,15 @@ def _calculate_age(date_of_birth):
 
 
 def _validate_phone(phone_value):
-	if not phone_value:
-		return None
-	if not re.fullmatch(r"[\d\s+\-()]{7,20}", phone_value):
-		return "Phone must be 7-20 characters and contain only digits or + - ( ) symbols."
-	return None
+	"""Rwandan numbers may be typed without a country code; a foreign number needs + and its code."""
+	return parse_phone(phone_value)[1]
+
+
+def _phone_q(query):
+	"""Search by phone however the number was typed: '0788 123' finds +250788123456."""
+	digits = phone_search_digits(query)
+	match = Q(phone__icontains=query)
+	return match | Q(phone__icontains=digits) if digits else match
 
 
 def _validate_email_value(email_value):
@@ -252,8 +263,23 @@ def login_view(request):
 			messages.error(request, "Username and password are required.")
 			return render(request, "auth/login.html", {"login_error": True, "entered_username": username})
 
+		minutes = security.login_lockout_minutes(username, security.client_ip(request))
+		if minutes:
+			messages.error(request, f"Too many wrong passwords. Try again in {minutes} minute{'s' if minutes != 1 else ''}, "
+						   "or use \"Forgot password?\" to choose a new one.")
+			return render(request, "auth/login.html", {"login_error": True, "entered_username": username})
+
 		user = authenticate(request, username=username, password=password)
 		if user is None:
+			# This wrong password has just locked the account: tell its owner.
+			minutes_locked = security.login_lockout_minutes(username, None)
+			if minutes_locked:
+				locked = User.objects.filter(username__iexact=username, is_active=True).first()
+				if locked is not None:
+					notifications.send_login_locked(locked, minutes_locked)
+				messages.error(request, f"Too many wrong passwords. Try again in {minutes_locked} minutes, "
+							   "or use \"Forgot password?\" to choose a new one.")
+				return render(request, "auth/login.html", {"login_error": True, "entered_username": username})
 			messages.error(request, "Invalid credentials.")
 			return render(request, "auth/login.html", {"login_error": True, "entered_username": username})
 
@@ -267,151 +293,166 @@ def login_view(request):
 	return render(request, "auth/login.html")
 
 
+SIGNUP_NO_EMAIL = ("Your member record has no email address, so we cannot send you a sign-up code. "
+				   "Please ask the church office to add your email address or to create your account.")
+SIGNUP_LOOKUPS_PER_IP = 20
+
+
+def _signup_lookup_error(message, status, **extra):
+	return JsonResponse({"error": message, **extra}, status=status)
+
+
+@require_POST
 def member_account_lookup(request):
+	"""Step 1 of sign-up: find the member record and email it a one-time code. No personal details are returned."""
 	if request.user.is_authenticated:
-		return JsonResponse({"error": "You are already signed in."}, status=400)
+		return _signup_lookup_error("You are already signed in.", 400)
 
-	email = request.GET.get("email", "").strip()
-	phone = request.GET.get("phone", "").strip()
+	ip_key = f"signup-lookups:{security.client_ip(request)}"
+	lookups = cache.get(ip_key, 0)
+	if lookups >= SIGNUP_LOOKUPS_PER_IP:
+		return _signup_lookup_error("Too many attempts from this device. Try again in 30 minutes.", 429)
+	cache.set(ip_key, lookups + 1, security.CODES_WINDOW_SECONDS)
 
+	email = request.POST.get("email", "").strip()
+	phone = request.POST.get("phone", "").strip()
 	if not email and not phone:
-		return JsonResponse({"error": "Provide an email address or phone number."}, status=400)
-	email_error = _validate_email_value(email)
-	phone_error = _validate_phone(phone)
-	if email_error:
-		return JsonResponse({"error": email_error}, status=400)
-	if phone_error:
-		return JsonResponse({"error": phone_error}, status=400)
+		return _signup_lookup_error("Provide an email address or phone number.", 400)
+	field_error = _validate_email_value(email) or _validate_phone(phone)
+	if field_error:
+		return _signup_lookup_error(field_error, 400)
 
 	matches = Person.objects.filter(is_member=True, is_active=True)
 	if email:
 		matches = matches.filter(email__iexact=email)
 	if phone:
-		matches = matches.filter(phone=phone)
-
+		matches = matches.filter(phone=normalize_phone(phone))
 	matches = matches.select_related("member_account")
 	match_count = matches.count()
 	if match_count == 0:
-		return JsonResponse({
-			"error": "You do not have access. We could not find an active member record for these details. Please contact the administrator."
-		}, status=404)
+		return _signup_lookup_error(
+			"You do not have access. We could not find an active member record for these details. "
+			"Please contact the administrator.", 404)
 	if match_count > 1:
-		return JsonResponse({"error": "Multiple member records matched. Please contact the administrator."}, status=409)
+		return _signup_lookup_error("Multiple member records matched. Please contact the administrator.", 409)
 
 	person = matches.first()
 	if hasattr(person, "member_account"):
-		return JsonResponse({
-			"error": "A login account already exists for this member. Please log in.",
-			"login_url": reverse("login"),
-		}, status=409)
+		return _signup_lookup_error("A login account already exists for this member. Please log in.", 409,
+									login_url=reverse("login"))
+	if not person.email:
+		return _signup_lookup_error(SIGNUP_NO_EMAIL, 409)
+	if security.codes_sent_recently(person.id) >= security.MAX_CODES_PER_PERSON:
+		return _signup_lookup_error("We have already sent you several codes. Check your email (and the spam folder), "
+									"or try again in 30 minutes.", 429)
 
-	return JsonResponse({
+	code = security.start_signup(request.session, person)
+	if not notifications.send_signup_code(person, code, minutes=int(security.CODE_LIFETIME.total_seconds() // 60)):
+		security.cancel_signup(request.session, person.id)
+		log(None, "email_failed", ActivityLog.CAT_SYSTEM,
+			f"A sign-up code could not be emailed to {person.first_name} {person.last_name}. Check the email settings.",
+			audience=ActivityLog.AUDIENCE_SYSTEM)
+		return _signup_lookup_error("We could not send the code just now. Please try again in a few minutes, "
+									"or ask the church office to create your account.", 503)
+	return JsonResponse({"code_sent": True, "sent_to": security.mask_email(person.email)})
+
+
+def _signup_profile(person):
+	return {
 		"person_id": str(person.id),
 		"first_name": person.first_name,
 		"last_name": person.last_name,
 		"gender": person.gender,
 		"date_of_birth": person.date_of_birth.isoformat() if person.date_of_birth else "",
-		"email": person.email,
-		"phone": person.phone,
-		"nationality": person.nationality,
-		"country": person.country,
-		"province": person.province,
 		"district": person.district,
-		"sector": person.sector,
-		"cell": person.cell,
-		"village": person.village,
-		"address": person.address,
-		"marital_status": person.marital_status,
-		"spouse_name": person.spouse_name,
-		"occupation": person.occupation,
-		"emergency_contact_name": person.emergency_contact_name,
-		"emergency_contact_phone": person.emergency_contact_phone,
-	})
+		"phone": format_phone(person.phone),
+		"email": person.email,
+	}
+
+
+def _signup_person(session):
+	"""The member record this visitor proved they own with the emailed code, or None."""
+	person_id = security.verified_signup_person_id(session)
+	if not person_id:
+		return None
+	return Person.objects.filter(pk=person_id, is_member=True, is_active=True).first()
+
+
+@require_POST
+def member_account_verify(request):
+	"""Step 2 of sign-up: check the emailed code. Only then are the member's details shown."""
+	if request.user.is_authenticated:
+		return _signup_lookup_error("You are already signed in.", 400)
+	person_id, error = security.check_signup_code(request.session, request.POST.get("code", ""))
+	if error:
+		return _signup_lookup_error(error, 400)
+	person = _signup_person(request.session)
+	if person is None or hasattr(person, "member_account"):
+		security.end_signup(request.session)
+		return _signup_lookup_error("This member record can no longer be used to sign up. Please contact the church office.", 409)
+	return JsonResponse(_signup_profile(person))
 
 
 def member_register_view(request):
+	"""Step 3 of sign-up: choose a username and password for the verified member record."""
 	if request.user.is_authenticated:
 		if request.user.is_staff:
 			return redirect("admin_dashboard")
 		return redirect("member_dashboard")
 
+	person = _signup_person(request.session)
 	if request.method == "POST":
-		email = request.POST.get("email", "").strip()
-		phone = request.POST.get("phone", "").strip()
-		lookup_method = request.POST.get("lookup_method", "").strip().lower()
-		person_id = request.POST.get("person_id", "").strip()
 		username = request.POST.get("username", "").strip()
 		password = request.POST.get("password", "")
 		confirm_password = request.POST.get("confirm_password", "")
+		consented = request.POST.get("privacy_consent") == "on"
 
-		if lookup_method not in {"phone", "email"}:
-			messages.error(request, "Choose whether to verify with your phone number or email address.")
-			return render(request, "auth/member_register.html", {"form_data": request.POST})
-		if lookup_method == "phone":
-			email = ""
-		else:
-			phone = ""
+		def fail(message):
+			messages.error(request, message)
+			return render(request, "auth/member_register.html", {
+				"form_data": {"username": username},
+				"verified_person": _signup_profile(person) if person else None,
+			})
 
-		email_error = _validate_email_value(email)
-		phone_error = _validate_phone(phone)
-		if not email and not phone:
-			messages.error(request, "Provide your registered email address or phone number.")
-			return render(request, "auth/member_register.html", {"form_data": request.POST})
-		if email_error or phone_error:
-			messages.error(request, email_error or phone_error)
-			return render(request, "auth/member_register.html", {"form_data": request.POST})
-		if not person_id:
-			messages.error(request, "Verify your registered email or phone number first.")
-			return render(request, "auth/member_register.html", {"form_data": request.POST})
-		if len(username) < 3:
-			messages.error(request, "Username must be at least 3 characters.")
-			return render(request, "auth/member_register.html", {"form_data": request.POST})
-		if len(password) < 8:
-			messages.error(request, "Password must be at least 8 characters.")
-			return render(request, "auth/member_register.html", {"form_data": request.POST})
-		if password != confirm_password:
-			messages.error(request, "Password confirmation does not match.")
-			return render(request, "auth/member_register.html", {"form_data": request.POST})
-		if _username_taken(username):
-			messages.error(request, "Username is already taken.")
-			return render(request, "auth/member_register.html", {"form_data": request.POST})
-
-		person = Person.objects.filter(
-			pk=person_id,
-			is_member=True,
-			is_active=True,
-		).first()
-		if not person:
-			messages.error(request, "The verified member record is no longer available.")
-			return render(request, "auth/member_register.html", {"form_data": request.POST})
-		if email and person.email.lower() != email.lower():
-			messages.error(request, "The email does not match the verified member record.")
-			return render(request, "auth/member_register.html", {"form_data": request.POST})
-		if phone and person.phone != phone:
-			messages.error(request, "The phone number does not match the verified member record.")
-			return render(request, "auth/member_register.html", {"form_data": request.POST})
+		if person is None:
+			return fail("Confirm your member record with the code we email you first.")
 		if hasattr(person, "member_account"):
+			security.end_signup(request.session)
 			messages.error(request, "A login account already exists for this member. Please sign in.")
 			return redirect("login")
-		if _email_taken(email or person.email, person=person):
-			messages.error(request, "That email address is already used by another account. Contact the church office.")
-			return render(request, "auth/member_register.html", {"form_data": request.POST})
+		if len(username) < 3:
+			return fail("Username must be at least 3 characters.")
+		if _username_taken(username):
+			return fail("Username is already taken.")
+		if password != confirm_password:
+			return fail("Password confirmation does not match.")
+		problems = security.password_problems(password, User(username=username, email=person.email,
+																first_name=person.first_name, last_name=person.last_name))
+		if problems:
+			return fail(" ".join(problems))
+		if not consented:
+			return fail("Read the privacy notice and tick the box to agree before creating your account.")
+		if _email_taken(person.email, person=person):
+			return fail("That email address is already used by another account. Contact the church office.")
 
 		user = User.objects.create_user(
 			username=username,
 			password=password,
-			email=email or person.email,
+			email=person.email,
 			first_name=person.first_name,
 			last_name=person.last_name,
 		)
-		MemberAccount.objects.create(user=user, person=person)
+		MemberAccount.objects.create(user=user, person=person, privacy_consent_at=timezone.now())
+		security.end_signup(request.session)
 		notifications.send_welcome(person, username=user.username)
 		log(user, "create", ActivityLog.CAT_MEMBER, f"{person.first_name} {person.last_name} created a member account.")
-		login(request, user)
+		login(request, user, backend="django.contrib.auth.backends.ModelBackend")
 		messages.success(request, "Account created successfully. Welcome to your member portal.")
 		return redirect("member_dashboard")
 
-	return render(request, "auth/member_register.html")
+	return render(request, "auth/member_register.html", {
+		"verified_person": _signup_profile(person) if person else None,
+	})
 
 
 @login_required
@@ -439,8 +480,9 @@ def admin_profile(request):
 			if not user.check_password(current_password):
 				messages.error(request, "Current password is incorrect.")
 				return redirect("admin_profile")
-			if len(new_password) < 8:
-				messages.error(request, "New password must be at least 8 characters.")
+			problems = security.password_problems(new_password, user)
+			if problems:
+				messages.error(request, " ".join(problems))
 				return redirect("admin_profile")
 			if new_password != confirm_password:
 				messages.error(request, "New password and confirmation do not match.")
@@ -512,7 +554,7 @@ class PersonListView(TemplateView):
         if q:
             qs = qs.filter(
                 Q(first_name__icontains=q) | Q(last_name__icontains=q) |
-                Q(phone__icontains=q) | Q(email__icontains=q)
+                _phone_q(q) | Q(email__icontains=q)
             )
         if person_type == "member":
             qs = qs.filter(is_member=True)
@@ -676,9 +718,14 @@ def admin_user_create(request):
 		else:
 			who = f"{first_name} {last_name}".strip()
 	label = "superuser" if user.is_superuser else kind
-	log(request.user, "create", ActivityLog.CAT_AUTH, f"{label.title()} account '{username}' created for {who}.")
-	messages.success(request, f"{label.title()} account created. Give {who} the username '{username}' and the "
-					 "temporary password, and ask them to change it after logging in.")
+	log(request.user, "create", ActivityLog.CAT_AUTH, f"{label.title()} account '{username}' created for {who}.",
+		audience=ActivityLog.account_audience(user))
+	if notifications.send_account_welcome(user, password, label):
+		messages.success(request, f"{label.title()} account created. The username and temporary password were emailed "
+						 f"to {user.email}, with a reminder to change the password after signing in.")
+	else:
+		messages.success(request, f"{label.title()} account created. Give {who} the username '{username}' and the "
+						 "temporary password, and ask them to change it after logging in.")
 	return redirect("admin_user_list")
 
 
@@ -722,11 +769,13 @@ def admin_user_bulk_action(request):
 	if action == "deactivate":
 		updated_count = 0
 		skipped_self = 0
+		staff_touched = False
 		for user in users:
 			if user.id == request.user.id:
 				skipped_self += 1
 				continue
 			if user.is_active:
+				staff_touched = staff_touched or user.is_staff or user.is_superuser
 				user.is_active = False
 				user.save(update_fields=["is_active"])
 				member_account = getattr(user, "member_account", None)
@@ -737,24 +786,14 @@ def admin_user_bulk_action(request):
 		if skipped_self:
 			messages.warning(request, "Your own account was skipped for safety.")
 		if updated_count:
-			log(request.user, "deactivate", ActivityLog.CAT_AUTH, f"{updated_count} account(s) deactivated in bulk.")
+			log(request.user, "deactivate", ActivityLog.CAT_AUTH, f"{updated_count} account(s) deactivated in bulk.",
+				audience=ActivityLog.AUDIENCE_SYSTEM if staff_touched else ActivityLog.AUDIENCE_LOG)
 		messages.success(request, f"{updated_count} user(s) deactivated.")
 		return redirect("admin_user_list")
 
 	if action == "delete":
-		deleted_count = 0
-		skipped_self = 0
-		for user in users:
-			if user.id == request.user.id:
-				skipped_self += 1
-				continue
-			name = user.username
-			user.delete()
-			deleted_count += 1
-			log(request.user, "delete", ActivityLog.CAT_AUTH, f"Account '{name}' deleted.")
-		if skipped_self:
-			messages.warning(request, "Your own account was skipped for safety.")
-		messages.success(request, f"{deleted_count} user(s) deleted.")
+		messages.error(request, "Accounts are deleted one at a time, from each account's Delete review page, so every "
+					   "deletion has a reason and a saved copy. Use Deactivate to block several accounts at once.")
 		return redirect("admin_user_list")
 
 	if action == "export_excel":
@@ -843,8 +882,9 @@ def admin_user_edit(request, user_id):
 			if identity_error:
 				messages.error(request, identity_error)
 				return redirect("admin_user_edit", user_id=target_user.id)
-			if new_password and len(new_password) < 8:
-				messages.error(request, "Password must be at least 8 characters.")
+			problems = security.password_problems(new_password, target_user) if new_password else []
+			if problems:
+				messages.error(request, " ".join(problems))
 				return redirect("admin_user_edit", user_id=target_user.id)
 
 			if target_user.id == request.user.id:
@@ -868,12 +908,15 @@ def admin_user_edit(request, user_id):
 			target_user.save(update_fields=["username", "email", "is_active", "is_staff", "is_superuser"])
 			new_role = _role(is_staff, is_superuser)
 			if new_role != old_role:
-				log(request.user, "update", ActivityLog.CAT_AUTH, f"Account '{username}' role changed: {old_role} → {new_role}.")
+				log(request.user, "update", ActivityLog.CAT_AUTH, f"Account '{username}' role changed: {old_role} → {new_role}.",
+					audience=ActivityLog.AUDIENCE_SYSTEM)
 			if was_active != is_active:
 				log(request.user, "activate" if is_active else "deactivate", ActivityLog.CAT_AUTH,
-					f"Account '{username}' {'activated' if is_active else 'deactivated'}.")
+					f"Account '{username}' {'activated' if is_active else 'deactivated'}.",
+					audience=ActivityLog.account_audience(target_user))
 			if new_password and target_user.id != request.user.id:
-				log(request.user, "update", ActivityLog.CAT_AUTH, f"Password reset for account '{username}'.")
+				log(request.user, "update", ActivityLog.CAT_AUTH, f"Password reset for account '{username}'.",
+					audience=ActivityLog.account_audience(target_user))
 
 			if new_password:
 				target_user.set_password(new_password)
@@ -987,7 +1030,8 @@ def admin_user_toggle_active(request, user_id):
 	target_user.is_active = not target_user.is_active
 	target_user.save(update_fields=["is_active"])
 	log(request.user, "activate" if target_user.is_active else "deactivate", ActivityLog.CAT_AUTH,
-		f"Account '{target_user.username}' {'activated' if target_user.is_active else 'deactivated'}.")
+		f"Account '{target_user.username}' {'activated' if target_user.is_active else 'deactivated'}.",
+		audience=ActivityLog.account_audience(target_user))
 
 	member_account = getattr(target_user, "member_account", None)
 	if member_account and member_account.person:
@@ -1023,6 +1067,11 @@ class AdminDashboardView(TemplateView):
 			status__in=[SacramentStatus.PENDING, SacramentStatus.APPROVED]
 		).count() + WeddingRequest.objects.filter(status=SacramentStatus.PENDING).count()
 		context["total_weddings"] = Wedding.objects.count()
+		# People actually baptised / children dedicated (recorded in the register), plus every request ever made.
+		context["total_baptisms"] = Baptism.objects.filter(status=SacramentStatus.COMPLETED).count()
+		context["all_baptism_requests"] = Baptism.objects.count()
+		context["total_dedications"] = BabyDedication.objects.filter(status=SacramentStatus.COMPLETED).count()
+		context["all_dedication_requests"] = BabyDedication.objects.count()
 		context["certificates_issued"] = Certificate.objects.count()
 		context["new_members_this_month"] = Person.objects.filter(
 			is_member=True, date_joined__gte=month_start
@@ -1186,7 +1235,7 @@ class MemberListView(TemplateView):
 				Q(first_name__icontains=query)
 				| Q(last_name__icontains=query)
 				| Q(email__icontains=query)
-				| Q(phone__icontains=query)
+				| _phone_q(query)
 			)
 		if status == "active":
 			members = members.filter(is_active=True)
@@ -1212,7 +1261,7 @@ class VisitorListView(TemplateView):
             visitors = visitors.filter(
                 Q(first_name__icontains=q)
                 | Q(last_name__icontains=q)
-                | Q(phone__icontains=q)
+                | _phone_q(q)
                 | Q(email__icontains=q)
             )
         paginator = Paginator(visitors, 25)
@@ -1256,7 +1305,7 @@ def visitor_register(request):
                 first_name=first_name,
                 last_name=last_name,
                 gender=gender or "Other",
-                date_of_birth=dob or date(2000, 1, 1),
+                date_of_birth=dob,
                 phone=phone,
                 email=email,
                 address=address,
@@ -1334,7 +1383,7 @@ class KidsListView(TemplateView):
 				Q(first_name__icontains=query)
 				| Q(last_name__icontains=query)
 				| Q(email__icontains=query)
-				| Q(phone__icontains=query)
+				| _phone_q(query)
 			)
 		if status == "active":
 			kids = kids.filter(is_active=True)
@@ -1478,8 +1527,9 @@ def member_create(request):
 		if not first_name or not last_name or not gender or dob_error:
 			messages.error(request, dob_error or "Fill all required member fields.")
 			return render(request, "admin/member_form.html", {**base_context, "form_data": form_data})
-		if create_account and (not username or len(password) < 8):
-			messages.error(request, "Fill a username and use a password with at least 8 characters.")
+		if create_account and (not username or security.password_problems(password, User(username=username, email=email))):
+			messages.error(request, "Fill a username and choose a stronger password: "
+						   + " ".join(security.password_problems(password, User(username=username, email=email))))
 			return render(request, "admin/member_form.html", {**base_context, "form_data": form_data})
 		if email_error or phone_error:
 			messages.error(request, email_error or phone_error)
@@ -1593,8 +1643,9 @@ def member_edit(request, person_id):
 			messages.error(request, "Spouse name is required when marital status is married.")
 			return render(request, "admin/member_form.html", {**base_context, "form_data": form_data})
 		if create_account and not has_member_account:
-			if not username or len(password) < 8:
-				messages.error(request, "Fill a username and use a password with at least 8 characters.")
+			if not username or security.password_problems(password, User(username=username, email=email)):
+				messages.error(request, "Fill a username and choose a stronger password: "
+							   + " ".join(security.password_problems(password, User(username=username, email=email))))
 				return render(request, "admin/member_form.html", {**base_context, "form_data": form_data})
 			identity_error = _login_identity_error(username, email, person=person)
 			if identity_error:
@@ -1774,7 +1825,7 @@ def admin_member_bulk_action(request):
 		for person in members.order_by("last_name", "first_name"):
 			member_account = getattr(person, "member_account", None)
 			linked_username = member_account.user.username if member_account and member_account.user else "-"
-			writer.writerow([str(person), person.email, person.phone, "Active" if person.is_active else "Inactive", linked_username])
+			writer.writerow([str(person), person.email, format_phone(person.phone), "Active" if person.is_active else "Inactive", linked_username])
 		return response
 
 	if action == "export_pdf":
@@ -1979,6 +2030,8 @@ def admin_baptism_review(request, baptism_id):
 		slot_id = request.POST.get("available_slot", "").strip()
 		previous_status = baptism.status
 		previous_date = baptism.baptism_date
+		previous_time = _slot_time(baptism)
+		previous_officiant = baptism.officiant_obj
 
 		if action == "update_details":
 			if baptism.status == SacramentStatus.CANCELLED:
@@ -1994,8 +2047,8 @@ def admin_baptism_review(request, baptism_id):
 			return redirect("admin_baptism_review", baptism_id=baptism.id)
 
 		if action == "approve":
-			if baptism.status != SacramentStatus.PENDING:
-				messages.error(request, "Only pending requests can be approved.")
+			if baptism.status not in APPROVABLE_STATUSES:
+				messages.error(request, "Only pending, declined or cancelled requests can be approved.")
 				return redirect("admin_baptism_review", baptism_id=baptism.id)
 			age_error = _baptism_age_error(baptism.person, timezone.localdate())
 			if age_error:
@@ -2009,12 +2062,14 @@ def admin_baptism_review(request, baptism_id):
 			baptism.status = SacramentStatus.APPROVED
 
 		elif action == "reject":
-			if baptism.status not in {SacramentStatus.PENDING, SacramentStatus.APPROVED}:
-				messages.error(request, "Only pending or approved requests can be rejected.")
+			if baptism.status not in DECLINABLE_STATUSES:
+				messages.error(request, "Only pending, approved or scheduled requests can be declined.")
 				return redirect("admin_baptism_review", baptism_id=baptism.id)
 			if not comment:
 				messages.error(request, "Rejection reason is required.")
 				return redirect("admin_baptism_review", baptism_id=baptism.id)
+			baptism.available_slot = None
+			baptism.baptism_date = None
 			baptism.status = SacramentStatus.REJECTED
 
 		elif action == "cancel":
@@ -2030,8 +2085,8 @@ def admin_baptism_review(request, baptism_id):
 			baptism.baptism_date = None
 
 		elif action == "schedule":
-			if baptism.status != SacramentStatus.APPROVED:
-				messages.error(request, "Only approved requests can be scheduled.")
+			if baptism.status not in {SacramentStatus.APPROVED, SacramentStatus.SCHEDULED}:
+				messages.error(request, "Only approved or scheduled baptisms can be (re)scheduled.")
 				return redirect("admin_baptism_review", baptism_id=baptism.id)
 			if not slot_id:
 				messages.error(request, "Select an available baptism slot.")
@@ -2050,7 +2105,13 @@ def admin_baptism_review(request, baptism_id):
 			if not officiant_obj:
 				messages.error(request, "Select an officiant from the officiants database.")
 				return redirect("admin_baptism_review", baptism_id=baptism.id)
-			if _officiant_blocked(request, officiant_obj, selected_slot.date, selected_slot.time, exclude=baptism):
+			if previous_status == SacramentStatus.SCHEDULED:
+				if selected_slot.id == baptism.available_slot_id and officiant_obj == previous_officiant:
+					messages.info(request, "That is already the date and officiant. Nothing was changed.")
+					return redirect("admin_baptism_review", baptism_id=baptism.id)
+				action = "reschedule"
+			if _officiant_blocked(request, officiant_obj, selected_slot.date, selected_slot.time, exclude=baptism,
+								  shared_slot=selected_slot):
 				return redirect("admin_baptism_review", baptism_id=baptism.id)
 			# Baptism dates have no capacity limit: the slot is not locked.
 			baptism.available_slot = selected_slot
@@ -2082,16 +2143,15 @@ def admin_baptism_review(request, baptism_id):
 			"reject": f"Your baptism request was not approved.{' ' + baptism.admin_comment if baptism.admin_comment else ''}",
 			"cancel": f"Your baptism request has been cancelled. {baptism.admin_comment}",
 			"schedule": f"Your baptism has been scheduled for {_bdate}.",
+			"reschedule": f"Your baptism has been moved to {_bdate}.",
 			"complete": "Your baptism has been marked as completed.",
 		}.get(action, "Your baptism status has been updated.")
 		notify_member(baptism.person, MemberNotification.CAT_BAPTISM, _bmsg)
-		if action == "schedule":
-			_tell_officiant(baptism.officiant_obj, "Baptism assignment",
-				f"You are officiating the baptism of {baptism.person} on {_when(baptism.baptism_date, _slot_time(baptism))}."
-				" Please accept or decline it in your pastor portal.")
-		elif action == "cancel" and previous_status == SacramentStatus.SCHEDULED:
-			_tell_officiant(baptism.officiant_obj, "Baptism cancelled",
-				f"The baptism of {baptism.person} on {_when(previous_date)} was cancelled. {comment}".strip())
+		_tell_officiants_of_change(
+			action, previous_status, f"the baptism of {baptism.person}", "Baptism",
+			previous_officiant, baptism.officiant_obj, (previous_date, previous_time),
+			(baptism.baptism_date, _slot_time(baptism)), comment,
+		)
 		log(request.user, action, ActivityLog.CAT_BAPTISM, f"Baptism for {baptism.person.first_name} {baptism.person.last_name} marked {action}.")
 		messages.success(request, "Baptism request updated.")
 		return redirect("admin_baptism_review", baptism_id=baptism.id)
@@ -2115,10 +2175,25 @@ def admin_baptism_review(request, baptism_id):
 			"baptism_date_reached": _baptism_date_reached(baptism),
 			"certificate_gaps": _certificate_gaps(baptism),
 			"approve_block": _baptism_age_error(baptism.person, timezone.localdate())
-			if baptism.status == SacramentStatus.PENDING else None,
+			if baptism.status in APPROVABLE_STATUSES else None,
 			"history": baptism.history.select_related("actor")[:50],
 		},
 	)
+
+
+def _has_valid_certificate(service_type, record):
+	return Certificate.objects.filter(service_type=service_type, object_id=record.id, is_valid=True).exists()
+
+
+def _announce_certificate(certificate, people, about, category):
+	"""Tell the people on a record, by email and in the portal, that its certificate was issued (first time only)."""
+	people = [person for person in people if person is not None]
+	notifications.send_certificate_ready(certificate, people, about)
+	seen = set()
+	for person in people:
+		if person.id not in seen:
+			seen.add(person.id)
+			notify_member(person, category, f"The {about} is ready ({certificate.certificate_number}).")
 
 
 @login_required
@@ -2131,7 +2206,11 @@ def admin_generate_baptism_certificate(request, baptism_id):
 		messages.error(request, f"No certificate can be issued for a {baptism.status.lower()} baptism.")
 		return redirect("admin_baptism_review", baptism_id=baptism.id)
 	previous_status = baptism.status
-	generate_baptism_certificate(baptism, design_template=BAPTISM_FIXED_DESIGN_TEMPLATE)
+	first_certificate = not _has_valid_certificate(Certificate.BAPTISM, baptism)
+	certificate = generate_baptism_certificate(baptism, design_template=BAPTISM_FIXED_DESIGN_TEMPLATE)
+	if first_certificate:
+		_announce_certificate(certificate, [baptism.person], f"baptism certificate of {baptism.person}",
+							  MemberNotification.CAT_BAPTISM)
 	BaptismStatusHistory.record(baptism, request.user, "generate_certificate", previous_status)
 	log(request.user, "generate", ActivityLog.CAT_CERTIFICATE, f"Baptism certificate generated for {baptism.person.first_name} {baptism.person.last_name}.")
 	messages.success(request, "Baptism certificate generated.")
@@ -2239,7 +2318,6 @@ def _dedication_parent_errors(father, mother, single_parent_reason, child=None, 
 		return "A dedication needs at least one parent."
 	if father is not None and mother is not None and father.pk == mother.pk and not father._state.adding:
 		return "The father and mother must be different people."
-	child_dob = child_dob or (child.date_of_birth if child is not None else None)
 	for parent, role, wrong_gender in ((father, "father", "Female"), (mother, "mother", "Male")):
 		if parent is None:
 			continue
@@ -2249,8 +2327,6 @@ def _dedication_parent_errors(father, mother, single_parent_reason, child=None, 
 			return f"{parent} is a child profile and cannot be the {role}."
 		if parent.gender == wrong_gender:
 			return f"The {role} cannot be {wrong_gender.lower()}: {parent} is recorded as {parent.gender.lower()}."
-		if child_dob and parent.date_of_birth and parent.date_of_birth >= child_dob:
-			return f"The {role} must be older than the child."
 	if (father is None or mother is None) and len(single_parent_reason.strip()) < SINGLE_PARENT_REASON_MIN_LENGTH:
 		return "Only one parent is named. Give the reason (for example: single mother, father deceased)."
 	return None
@@ -2273,18 +2349,12 @@ def _dedication_parent_from_post(post, role, queryset):
 		return person, None
 	first = post.get(f"{role}_first_name", "").strip()
 	last = post.get(f"{role}_last_name", "").strip()
-	raw_dob = post.get(f"{role}_date_of_birth", "").strip()
 	phone = post.get(f"{role}_phone", "").strip()
 	email = post.get(f"{role}_email", "").strip()
-	if not any([first, last, raw_dob, phone, email]):
+	if not any([first, last, phone, email]):
 		return None, None
-	if not first or not last or not raw_dob or not phone:
-		return None, f"For a new {role}, enter first name, last name, date of birth and phone number."
-	dob, dob_error = _parse_date(raw_dob, f"The {role}'s date of birth")
-	if dob_error:
-		return None, dob_error
-	if dob >= timezone.localdate():
-		return None, f"The {role}'s date of birth must be in the past."
+	if not first or not last or not phone:
+		return None, f"For a new {role}, enter first name, last name and phone number."
 	if email:
 		try:
 			validate_email(email)
@@ -2293,14 +2363,14 @@ def _dedication_parent_from_post(post, role, queryset):
 	phone_error = _validate_phone(phone)
 	if phone_error:
 		return None, f"The {role}'s phone: {phone_error}"
+	holder = phone_holder(phone)
+	if isinstance(holder, Person):
+		return None, (f"{holder} already uses this phone number, so they are already in the system. "
+					  f"Search for them under {role.title()} instead of adding them again.")
 	taken = _contact_taken(phone=phone, email=email, label=f"The {role}'s")
 	if taken:
 		return None, taken
-	existing = Person.objects.filter(first_name__iexact=first, last_name__iexact=last, date_of_birth=dob).first()
-	if existing:
-		return None, (f"{existing} (born {dob:%d %b %Y}) is already in the system. "
-					  f"Search for them under {role.title()} instead of adding them again.")
-	return Person(first_name=first, last_name=last, gender=PARENT_ROLES[role], date_of_birth=dob,
+	return Person(first_name=first, last_name=last, gender=PARENT_ROLES[role], date_of_birth=None,
 				  phone=phone, email=email, is_member=False, is_child_profile=False), None
 
 
@@ -2423,10 +2493,12 @@ def admin_wedding_cancel(request, wedding_id):
 		messages.error(request, "Cancellation reason is required.")
 		return redirect("admin_wedding_list")
 	previous_status = wedding.status
+	planned = wedding.wedding_date
 	_cancel_wedding(wedding, comment)
 	WeddingStatusHistory.record(wedding, request.user, "cancel", previous_status, comment)
 	log(request.user, "cancel", ActivityLog.CAT_WEDDING, f"Wedding of {wedding.groom} & {wedding.bride}: cancel.")
 	_notify_couple(wedding, f"Your wedding was cancelled. {comment}")
+	notifications.send_wedding_cancelled(wedding, comment, planned)
 	messages.success(request, f"Wedding for {wedding.groom} & {wedding.bride} has been cancelled.")
 	return redirect("admin_wedding_list")
 
@@ -2461,6 +2533,10 @@ class DedicationListView(TemplateView):
 				Q(father__first_name__icontains=query) | Q(father__last_name__icontains=query) |
 				Q(mother__first_name__icontains=query) | Q(mother__last_name__icontains=query)
 			)
+		status = self.request.GET.get("status", "").strip()
+		if status in dict(SacramentStatus.CHOICES):
+			dedications = dedications.filter(status=status)
+		context["status"] = status
 		sort_map = {
 			"child": "child__first_name",
 			"father": "father__first_name",
@@ -2550,6 +2626,10 @@ def admin_dedication_create(request):
 				request_date=timezone.localdate(), status=SacramentStatus.PENDING,
 			)
 			DedicationStatusHistory.record(dedication, request.user, "create", "", post.get("admin_comment", "").strip())
+		notifications.send_dedication_update(
+			dedication, "Baby dedication request registered",
+			f"The church office has registered a baby dedication request for {child}. It will be reviewed, and you will "
+			"receive an email at each step: approval, the dedication date and the certificate.")
 		log(request.user, "create", ActivityLog.CAT_DEDICATION, f"Dedication registered for {child}.")
 		messages.success(request, f"Dedication registered for {child}.")
 		return redirect("admin_dedication_review", dedication_id=dedication.id)
@@ -2573,6 +2653,8 @@ def admin_dedication_review(request, dedication_id):
 		comment = request.POST.get("admin_comment", "").strip()
 		previous_status = dedication.status
 		previous_date = dedication.dedication_date
+		previous_time = _slot_time(dedication)
+		previous_officiant = dedication.officiant_obj
 
 		if action in {"update_child", "update_request", "update_family"}:
 			if dedication.status == SacramentStatus.CANCELLED:
@@ -2651,8 +2733,12 @@ def admin_dedication_review(request, dedication_id):
 			return here
 
 		if action == "approve":
-			if dedication.status != SacramentStatus.PENDING:
-				messages.error(request, "Only pending requests can be approved.")
+			if dedication.status not in APPROVABLE_STATUSES:
+				messages.error(request, "Only pending, declined or cancelled requests can be approved.")
+				return here
+			conflict = _dedication_conflict(dedication.child, exclude_id=dedication.id)
+			if conflict:
+				messages.error(request, _conflict_message(conflict))
 				return here
 			approve_block = _dedication_approve_block(dedication)
 			if approve_block:
@@ -2661,12 +2747,14 @@ def admin_dedication_review(request, dedication_id):
 			dedication.status = SacramentStatus.APPROVED
 
 		elif action == "reject":
-			if dedication.status not in {SacramentStatus.PENDING, SacramentStatus.APPROVED}:
-				messages.error(request, "Only pending or approved requests can be rejected.")
+			if dedication.status not in DECLINABLE_STATUSES:
+				messages.error(request, "Only pending, approved or scheduled requests can be declined.")
 				return here
 			if not comment:
 				messages.error(request, "Rejection reason is required.")
 				return here
+			dedication.available_slot = None
+			dedication.dedication_date = None
 			dedication.status = SacramentStatus.REJECTED
 
 		elif action == "cancel":
@@ -2681,8 +2769,8 @@ def admin_dedication_review(request, dedication_id):
 			dedication.status = SacramentStatus.CANCELLED
 
 		elif action == "schedule":
-			if dedication.status != SacramentStatus.APPROVED:
-				messages.error(request, "Only approved requests can be scheduled.")
+			if dedication.status not in {SacramentStatus.APPROVED, SacramentStatus.SCHEDULED}:
+				messages.error(request, "Only approved or scheduled dedications can be (re)scheduled.")
 				return here
 			slot = _pick_by_id(request.POST.get("available_slot", "").strip(), dedication_slots)
 			if slot is None:
@@ -2696,7 +2784,12 @@ def admin_dedication_review(request, dedication_id):
 			if age_error:
 				messages.error(request, age_error)
 				return here
-			if _officiant_blocked(request, officiant_obj, slot.date, slot.time, exclude=dedication):
+			if previous_status == SacramentStatus.SCHEDULED:
+				if slot.id == dedication.available_slot_id and officiant_obj == previous_officiant:
+					messages.info(request, "That is already the date and officiant. Nothing was changed.")
+					return here
+				action = "reschedule"
+			if _officiant_blocked(request, officiant_obj, slot.date, slot.time, exclude=dedication, shared_slot=slot):
 				return here
 			# Dedication dates are shared by many families: the slot is not locked.
 			dedication.available_slot = slot
@@ -2729,16 +2822,15 @@ def admin_dedication_review(request, dedication_id):
 			"reject": f"Your baby dedication request was not approved. {comment}",
 			"cancel": f"Your baby dedication request was cancelled. {comment}",
 			"schedule": f"Your baby dedication has been scheduled for {when}.",
+			"reschedule": f"Your baby dedication has been moved to {when}.",
 			"complete": "Your baby dedication has been recorded as completed.",
 		}[action]
 		_notify_dedication_parents(dedication, message.strip())
-		if action == "schedule":
-			_tell_officiant(dedication.officiant_obj, "Dedication assignment",
-				f"You are officiating the dedication of {dedication.child} on {_when(dedication.dedication_date, _slot_time(dedication))}."
-				" Please accept or decline it in your pastor portal.")
-		elif action == "cancel" and previous_status == SacramentStatus.SCHEDULED:
-			_tell_officiant(dedication.officiant_obj, "Dedication cancelled",
-				f"The dedication of {dedication.child} on {_when(previous_date)} was cancelled. {comment}".strip())
+		_tell_officiants_of_change(
+			action, previous_status, f"the dedication of {dedication.child}", "Dedication",
+			previous_officiant, dedication.officiant_obj, (previous_date, previous_time),
+			(dedication.dedication_date, _slot_time(dedication)), comment,
+		)
 		log(request.user, action, ActivityLog.CAT_DEDICATION, f"Dedication for {dedication.child}: {action}.")
 		messages.success(request, "Dedication request updated.")
 		return here
@@ -2763,7 +2855,11 @@ def admin_dedication_review(request, dedication_id):
 			"max_child_age": BabyDedication.MAX_CHILD_AGE,
 			"dedication_date_reached": _dedication_date_reached(dedication),
 			"certificate_gaps": _certificate_gaps(dedication),
-			"approve_block": _dedication_approve_block(dedication) if dedication.status == SacramentStatus.PENDING else None,
+			"approve_block": _dedication_approve_block(dedication) if dedication.status in APPROVABLE_STATUSES else None,
+			"dedication_conflict": (
+				_dedication_conflict(dedication.child, exclude_id=dedication.id)
+				if dedication.status in {SacramentStatus.REJECTED, SacramentStatus.CANCELLED} else None
+			),
 			"history": dedication.history.select_related("actor")[:50],
 		},
 	)
@@ -2778,7 +2874,11 @@ def admin_generate_dedication_certificate(request, dedication_id):
 	if dedication.status in CERTIFICATE_CLOSED_STATUSES:
 		messages.error(request, f"No certificate can be issued for a {dedication.status.lower()} dedication.")
 		return redirect("admin_dedication_review", dedication_id=dedication.id)
-	generate_dedication_certificate(dedication, design_template=DEDICATION_FIXED_DESIGN_TEMPLATE)
+	first_certificate = not _has_valid_certificate(Certificate.DEDICATION, dedication)
+	certificate = generate_dedication_certificate(dedication, design_template=DEDICATION_FIXED_DESIGN_TEMPLATE)
+	if first_certificate:
+		_announce_certificate(certificate, [dedication.father, dedication.mother, dedication.requested_by],
+							  f"baby dedication certificate of {dedication.child}", MemberNotification.CAT_DEDICATION)
 	DedicationStatusHistory.record(dedication, request.user, "generate_certificate", dedication.status)
 	log(request.user, "generate", ActivityLog.CAT_CERTIFICATE, f"Dedication certificate generated for {dedication.child}.")
 	messages.success(request, "Dedication certificate generated.")
@@ -2874,9 +2974,25 @@ def admin_wedding_request_review(request, request_id):
 		action = request.POST.get("action")
 
 		if action == "approve":
-			if wrequest.status != SacramentStatus.PENDING:
-				messages.error(request, "Only pending wedding requests can be approved.")
+			if wrequest.status not in APPROVABLE_STATUSES:
+				messages.error(request, "Only pending, declined or cancelled wedding requests can be approved.")
 				return redirect("admin_wedding_request_review", request_id=wrequest.id)
+			closed_wedding = (
+				Wedding.objects.filter(
+					wedding_request=wrequest, status__in=(SacramentStatus.CANCELLED, SacramentStatus.REJECTED),
+				).order_by("-updated_at").first()
+				if wrequest.status != SacramentStatus.PENDING else None
+			)
+			if closed_wedding is not None:
+				# It was approved before: open the same wedding again so its counselling and history are kept.
+				errors = _wedding_eligibility_errors(closed_wedding.groom, closed_wedding.bride, exclude_wedding=closed_wedding)
+				if errors:
+					for error in errors:
+						messages.error(request, f"Cannot approve: {error}")
+					return redirect("admin_wedding_request_review", request_id=wrequest.id)
+				_reopen_wedding(closed_wedding, request.user, request.POST.get("admin_comment", "").strip())
+				messages.success(request, "Wedding approved again. Set the date and officiant below.")
+				return redirect("admin_wedding_review", wedding_id=closed_wedding.id)
 			if wrequest.submitter_role == "groom":
 				groom, bride = wrequest.submitter, wrequest.partner
 			else:
@@ -2895,7 +3011,9 @@ def admin_wedding_request_review(request, request_id):
 
 			with transaction.atomic():
 				# A wedding cancelled earlier for this (resubmitted) request stays as history, unlinked.
-				Wedding.objects.filter(wedding_request=wrequest, status=SacramentStatus.CANCELLED).update(wedding_request=None)
+				Wedding.objects.filter(
+					wedding_request=wrequest, status__in=(SacramentStatus.CANCELLED, SacramentStatus.REJECTED),
+				).update(wedding_request=None)
 				wedding = Wedding(
 					groom=groom,
 					bride=bride,
@@ -2962,6 +3080,7 @@ def admin_wedding_request_review(request, request_id):
 				MemberNotification.CAT_WEDDING,
 				f"Your wedding request was cancelled. {comment}",
 			)
+			notifications.send_wedding_request_cancelled(wrequest, comment)
 			log(request.user, "cancel", ActivityLog.CAT_WEDDING,
 				f"Wedding request by {wrequest.submitter.first_name} {wrequest.submitter.last_name} cancelled.")
 			messages.success(request, "Wedding request cancelled.")
@@ -3036,6 +3155,29 @@ def _apply_officiant_values(officiant, values):
 def _officiant_form_context(officiant=None, form_data=None):
 	return {"officiant": officiant, "form_data": form_data, "title_choices": OFFICIANT_TITLES,
 			"gender_choices": Officiant.GENDER_CHOICES}
+
+
+@login_required
+@staff_required
+def admin_officiant_detail(request, officiant_id):
+	"""An officiant's profile: details, pastor login, what is coming up and what they have officiated."""
+	officiant = get_object_or_404(Officiant.objects.select_related("user"), id=officiant_id)
+	today = timezone.localdate()
+	officiated = {
+		"Baptisms": officiant.baptisms.filter(status=SacramentStatus.COMPLETED).count(),
+		"Dedications": officiant.dedications.filter(status=SacramentStatus.COMPLETED).count(),
+		"Weddings": officiant.weddings.filter(status=SacramentStatus.MARRIED).count(),
+		"Counselling sessions": officiant.counselling_sessions.filter(status=CounsellingSession.HELD).count(),
+	}
+	return render(request, "admin/officiant_detail.html", {
+		"officiant": officiant,
+		"upcoming": assignments_for(officiant, today),
+		"officiated": officiated,
+		"counselling": officiant.counselling_weddings.filter(
+			status__in=[SacramentStatus.APPROVED, SacramentStatus.SCHEDULED],
+		).select_related("groom", "bride").order_by("wedding_date"),
+		"away": officiant.unavailability.filter(end_date__gte=today).order_by("start_date"),
+	})
 
 
 @login_required
@@ -3121,7 +3263,10 @@ def admin_officiant_login(request, officiant_id):
 			officiant.user = new_user
 			officiant.save(update_fields=["user", "updated_at"])
 		log(request.user, "create", ActivityLog.CAT_AUTH, f"Pastor login '{username}' created for {officiant}.")
-		messages.success(request, f"Pastor login created. Give {officiant} the username '{username}' and the temporary password.")
+		if notifications.send_account_welcome(new_user, password, "pastor"):
+			messages.success(request, f"Pastor login created. The username and temporary password were emailed to {new_user.email}.")
+		else:
+			messages.success(request, f"Pastor login created. Give {officiant} the username '{username}' and the temporary password.")
 		return back
 
 	if user is None:
@@ -3169,9 +3314,9 @@ def _resolve_selected_officiant(officiant_id):
 		return None
 
 
-def _officiant_blocked(request, officiant, day, time=None, exclude=None):
+def _officiant_blocked(request, officiant, day, time=None, exclude=None, shared_slot=None):
 	"""Show clash warnings for a pastor; returns True (after showing the errors) if they cannot take this on."""
-	blockers, warnings = check_officiant(officiant, day, time, exclude)
+	blockers, warnings = check_officiant(officiant, day, time, exclude, shared_slot=shared_slot)
 	for blocker in blockers:
 		messages.error(request, blocker)
 	if blockers:
@@ -3200,6 +3345,27 @@ def _tell_officiant(officiant, subject, message):
 		return
 	notify_officiant(officiant, message)
 	notifications.send_officiant_update(officiant, subject, message)
+
+
+def _tell_officiants_of_change(action, previous_status, title, label, old_officiant, new_officiant, old_when, new_when, comment=""):
+	"""Tell the pastors about a baptism or dedication being scheduled, moved, declined or cancelled."""
+	if action == "schedule":
+		_tell_officiant(new_officiant, f"{label} assignment",
+			f"You are officiating {title} on {_when(*new_when)}. Please accept or decline it in your pastor portal.")
+	elif action == "reschedule":
+		if old_officiant and old_officiant != new_officiant:
+			_tell_officiant(old_officiant, f"{label} reassigned",
+				f"You are no longer officiating {title} on {_when(*old_when)}.")
+			_tell_officiant(new_officiant, f"{label} assignment",
+				f"You are officiating {title} on {_when(*new_when)}. Please accept or decline it in your pastor portal.")
+		else:
+			_tell_officiant(new_officiant, f"{label} moved",
+				f"{title[0].upper() + title[1:]} has moved from {_when(*old_when)} to {_when(*new_when)}."
+				" Please accept or decline the new date in your pastor portal.")
+	elif action in ("cancel", "reject") and previous_status == SacramentStatus.SCHEDULED:
+		verb = "cancelled" if action == "cancel" else "declined by the church office"
+		_tell_officiant(old_officiant, f"{label} {'cancelled' if action == 'cancel' else 'declined'}",
+			f"{title[0].upper() + title[1:]} on {_when(*old_when)} was {verb}. {comment}".strip())
 
 
 # ---------------------------------------------------------------------------
@@ -3242,7 +3408,8 @@ def admin_assign_officiant(request, kind, pk):
 	if previous == officiant:
 		messages.info(request, f"{officiant} is already the officiant.")
 		return redirect(back_url)
-	if _officiant_blocked(request, officiant, day, time, exclude=record):
+	shared = record.available_slot if kind in ("baptism", "dedication") else None
+	if _officiant_blocked(request, officiant, day, time, exclude=record, shared_slot=shared):
 		return redirect(back_url)
 	record.officiant_obj = officiant
 	record.officiant = str(officiant)
@@ -3377,7 +3544,7 @@ def admin_person_search(request):
 		gender = ""
 	for word in query.split()[:4]:
 		people = people.filter(
-			Q(first_name__icontains=word) | Q(last_name__icontains=word) | Q(phone__icontains=word) | Q(email__icontains=word)
+			Q(first_name__icontains=word) | Q(last_name__icontains=word) | _phone_q(word) | Q(email__icontains=word)
 		)
 	if gender in ("Male", "Female"):
 		people = people.filter(gender=gender)
@@ -3416,7 +3583,7 @@ def admin_person_search(request):
 			"detail": " · ".join(filter(None, [
 				"" if dedication else ("Member" if person.is_member else "Non-member"),
 				born,
-				person.phone,
+				format_phone(person.phone),
 			])),
 			"warning": ", ".join(hints),
 		})
@@ -3436,7 +3603,10 @@ def _wedding_eligibility_errors(groom, bride, on_date=None, exclude_wedding=None
 	for person, partner in ((groom, bride), (bride, groom)):
 		if _married_to_someone_else(person, partner):
 			errors.append(f"{person} is currently married.")
-		if person.date_of_birth and age_on(person, on_date) < Wedding.MINIMUM_AGE:
+		if not person.date_of_birth:
+			errors.append(f"{person}'s date of birth is not recorded. Add it on their profile first: "
+						  f"marriage is for people {Wedding.MINIMUM_AGE} or older.")
+		elif age_on(person, on_date) < Wedding.MINIMUM_AGE:
 			errors.append(
 				f"{person} will be under {Wedding.MINIMUM_AGE} on {on_date.strftime('%d %B %Y')}, "
 				"the legal minimum age for marriage."
@@ -3719,8 +3889,8 @@ def admin_wedding_review(request, wedding_id):
 			return back
 
 		if action == "update_details":
-			if wedding.status == SacramentStatus.CANCELLED:
-				messages.error(request, "Details of a cancelled wedding cannot be changed.")
+			if wedding.status in (SacramentStatus.CANCELLED, SacramentStatus.REJECTED):
+				messages.error(request, "Details of a cancelled or declined wedding cannot be changed.")
 				return back
 			civil_date_raw = request.POST.get("civil_marriage_date", "").strip()
 			civil_date = None
@@ -3770,6 +3940,13 @@ def admin_wedding_review(request, wedding_id):
 			if _officiant_blocked(request, officiant_obj, slot.date, slot.time, exclude=wedding):
 				return back
 			previous_officiant = wedding.officiant_obj
+			previous_when = _when(wedding.wedding_date, wedding.wedding_time)
+			rescheduling = previous_status == SacramentStatus.SCHEDULED
+			if rescheduling and slot.id == wedding.available_slot_id and officiant_obj == previous_officiant:
+				messages.info(request, "That is already the date and officiant. Nothing was changed.")
+				return back
+			if rescheduling:
+				action = "reschedule"
 			new_counsellor = wedding.counselling_pastor_id is None
 			with transaction.atomic():
 				slot_error = _book_wedding_slot(wedding, slot)
@@ -3787,10 +3964,17 @@ def admin_wedding_review(request, wedding_id):
 			when = wedding.wedding_date.strftime("%d %B %Y")
 			if wedding.wedding_time:
 				when += f" at {wedding.wedding_time.strftime('%H:%M')}"
-			notifications.send_wedding_scheduled(wedding)
-			member_message = f"Your wedding has been scheduled for {when}."
+			notifications.send_wedding_scheduled(wedding, rescheduled=rescheduling)
+			member_message = (
+				f"Your wedding has been moved to {when}." if rescheduling else f"Your wedding has been scheduled for {when}."
+			)
 			couple = f"{wedding.groom} & {wedding.bride}"
-			_tell_officiant(wedding.officiant_obj, "Wedding assignment", f"You are officiating the wedding of {couple} on {when}. Please accept or decline it in your pastor portal.")
+			if rescheduling and previous_officiant == wedding.officiant_obj:
+				_tell_officiant(wedding.officiant_obj, "Wedding moved",
+					f"The wedding of {couple} has moved from {previous_when} to {when}."
+					" Please accept or decline the new date in your pastor portal.")
+			else:
+				_tell_officiant(wedding.officiant_obj, "Wedding assignment", f"You are officiating the wedding of {couple} on {when}. Please accept or decline it in your pastor portal.")
 			if previous_officiant and previous_officiant != wedding.officiant_obj:
 				_tell_officiant(previous_officiant, "Wedding reassigned", f"You are no longer officiating the wedding of {couple}.")
 			if new_counsellor:
@@ -3804,8 +3988,36 @@ def admin_wedding_review(request, wedding_id):
 			if not comment:
 				messages.error(request, "Cancellation reason is required.")
 				return back
+			planned = wedding.wedding_date
 			_cancel_wedding(wedding, comment)
 			member_message = f"Your wedding was cancelled. {comment}"
+			notifications.send_wedding_cancelled(wedding, comment, planned)
+
+		elif action == "reject":
+			if wedding.status not in WEDDING_OPEN_STATUSES:
+				messages.error(request, "Only approved or scheduled weddings can be declined.")
+				return back
+			if not comment:
+				messages.error(request, "A reason for declining is required.")
+				return back
+			planned = wedding.wedding_date
+			_cancel_wedding(wedding, comment, status=SacramentStatus.REJECTED)
+			member_message = f"Your wedding request was not approved. {comment}"
+			notifications.send_wedding_declined(wedding, comment, planned)
+
+		elif action == "reopen":
+			if wedding.status not in (SacramentStatus.CANCELLED, SacramentStatus.REJECTED):
+				messages.error(request, "Only a cancelled or declined wedding can be approved again.")
+				return back
+			errors = _wedding_eligibility_errors(wedding.groom, wedding.bride, exclude_wedding=wedding)
+			if errors:
+				for error in errors:
+					messages.error(request, f"Cannot approve: {error}")
+				return back
+			_reopen_wedding(wedding, request.user, comment)
+			log(request.user, "approve", ActivityLog.CAT_WEDDING, f"Wedding of {wedding.groom} & {wedding.bride}: approved again.")
+			messages.success(request, "Wedding approved again. Set the date and officiant below.")
+			return back
 
 		elif action == "mark_married":
 			if wedding.status != SacramentStatus.SCHEDULED:
@@ -3830,6 +4042,7 @@ def admin_wedding_review(request, wedding_id):
 			wedding.save()
 			_apply_marriage_to_people(wedding)
 			member_message = "Congratulations! Your marriage has been recorded."
+			notifications.send_marriage_recorded(wedding)
 
 		elif action in ("mark_divorced", "mark_annulled"):
 			if not wedding.is_active_marriage:
@@ -3891,30 +4104,48 @@ def admin_wedding_review(request, wedding_id):
 	)
 
 
-def _cancel_wedding(wedding, comment):
-	"""Cancel an open wedding, free its slot and close the member's request with it."""
+def _cancel_wedding(wedding, comment, status=SacramentStatus.CANCELLED):
+	"""Cancel (or decline) an open wedding, free its slot and close the member's request with it."""
 	couple = f"{wedding.groom} & {wedding.bride}"
+	verb = "cancelled" if status == SacramentStatus.CANCELLED else "declined by the church office"
 	if wedding.officiant_obj_id:
-		_tell_officiant(wedding.officiant_obj, "Wedding cancelled",
-			f"The wedding of {couple} on {_when(wedding.wedding_date, wedding.wedding_time)} was cancelled.")
+		_tell_officiant(wedding.officiant_obj, f"Wedding {'cancelled' if status == SacramentStatus.CANCELLED else 'declined'}",
+			f"The wedding of {couple} on {_when(wedding.wedding_date, wedding.wedding_time)} was {verb}.")
 	future_sessions = wedding.counselling_sessions.filter(
 		status=CounsellingSession.SCHEDULED, date__gte=timezone.localdate(),
 	)
 	if wedding.counselling_pastor_id and future_sessions.exists():
 		_tell_officiant(wedding.counselling_pastor, "Counselling cancelled",
-			f"The wedding of {couple} was cancelled, so their upcoming counselling sessions were cancelled too.")
+			f"The wedding of {couple} was {verb}, so their upcoming counselling sessions were cancelled too.")
 	with transaction.atomic():
 		future_sessions.update(status=CounsellingSession.CANCELLED, updated_at=timezone.now())
 		_release_wedding_slot(wedding)
-		wedding.status = SacramentStatus.CANCELLED
+		wedding.status = status
 		wedding.wedding_date = None
 		wedding.wedding_time = None
 		wedding.admin_comment = comment
 		wedding.save()
 		if wedding.wedding_request_id:
 			WeddingRequest.objects.filter(id=wedding.wedding_request_id).update(
-				status=SacramentStatus.CANCELLED, admin_comment=comment, updated_at=timezone.now(),
+				status=status, admin_comment=comment, updated_at=timezone.now(),
 			)
+
+
+def _reopen_wedding(wedding, actor, comment=""):
+	"""Approve a cancelled or declined wedding again; the office then sets a new date."""
+	previous_status = wedding.status
+	with transaction.atomic():
+		wedding.status = SacramentStatus.APPROVED
+		if comment:
+			wedding.admin_comment = comment
+		wedding.save()
+		if wedding.wedding_request_id:
+			WeddingRequest.objects.filter(id=wedding.wedding_request_id).update(
+				status=SacramentStatus.APPROVED, updated_at=timezone.now(),
+			)
+		WeddingStatusHistory.record(wedding, actor, "approve_again", previous_status, comment)
+	_notify_couple(wedding, "Your wedding has been approved again. The church office will let you know the new date.")
+	notifications.send_wedding_reopened(wedding)
 
 
 def _validate_wedding_photo(photo):
@@ -3931,8 +4162,8 @@ def admin_wedding_edit(request, wedding_id):
 	"""Edit the couple's supporting details. Date and officiant change through Schedule on the review page."""
 	wedding = get_object_or_404(Wedding.objects.select_related("groom", "bride"), id=wedding_id)
 	form_context = {"wedding": wedding, "officiants": _active_officiants(), "is_edit": True}
-	if wedding.status == SacramentStatus.CANCELLED:
-		messages.error(request, "A cancelled wedding cannot be edited.")
+	if wedding.status in (SacramentStatus.CANCELLED, SacramentStatus.REJECTED):
+		messages.error(request, f"A {'cancelled' if wedding.status == SacramentStatus.CANCELLED else 'declined'} wedding cannot be edited.")
 		return redirect("admin_wedding_review", wedding_id=wedding.id)
 
 	if request.method == "POST":
@@ -3992,7 +4223,11 @@ def admin_generate_wedding_certificate(request, wedding_id):
 	if wedding.marriage_resolution == Wedding.RESOLUTION_ANNULLED:
 		messages.error(request, "This marriage was annulled, so no marriage certificate can be issued for it.")
 		return redirect("admin_wedding_review", wedding_id=wedding.id)
-	generate_wedding_certificate(wedding, design_template=WEDDING_FIXED_DESIGN_TEMPLATE)
+	first_certificate = not _has_valid_certificate(Certificate.WEDDING, wedding)
+	certificate = generate_wedding_certificate(wedding, design_template=WEDDING_FIXED_DESIGN_TEMPLATE)
+	if first_certificate:
+		_announce_certificate(certificate, [wedding.groom, wedding.bride],
+							  f"marriage certificate of {wedding.groom} & {wedding.bride}", MemberNotification.CAT_WEDDING)
 	WeddingStatusHistory.record(wedding, request.user, "generate_certificate", wedding.status)
 	log(request.user, "generate", ActivityLog.CAT_CERTIFICATE, f"Wedding certificate generated for {wedding.groom.first_name} {wedding.groom.last_name} & {wedding.bride.first_name} {wedding.bride.last_name}.")
 	messages.success(request, "Wedding certificate generated.")
@@ -4695,14 +4930,19 @@ def member_profile(request):
 	if request.method == "POST":
 		action = request.POST.get("action", "account")
 		if action == "password":
+			current_password = request.POST.get("current_password", "")
 			new_password = request.POST.get("new_password", "")
 			confirm_password = request.POST.get("confirm_password", "")
 
 			if not new_password or not confirm_password:
 				messages.error(request, "New password and confirmation are required.")
 				return redirect("member_profile")
-			if len(new_password) < 8:
-				messages.error(request, "New password must be at least 8 characters.")
+			if not request.user.check_password(current_password):
+				messages.error(request, "Current password is incorrect.")
+				return redirect("member_profile")
+			problems = security.password_problems(new_password, request.user)
+			if problems:
+				messages.error(request, " ".join(problems))
 				return redirect("member_profile")
 			if new_password != confirm_password:
 				messages.error(request, "New password and confirmation do not match.")
@@ -4973,6 +5213,7 @@ def member_wedding_request(request):
 			contact_error = _validate_email_value(fields["email"]) or _validate_phone(fields["phone"])
 			if contact_error:
 				return fail(contact_error)
+			fields["phone"] = normalize_phone(fields["phone"])
 			partner_non_member_data = dict(fields, date_of_birth=partner_dob.isoformat())
 			# Reuse the non-member if they are already on record (e.g. from an earlier request).
 			partner = Person.objects.filter(
@@ -5095,7 +5336,8 @@ def member_wedding_cancel(request, request_id):
 		return redirect("member_wedding_status", request_id=request_id)
 
 	notifications.notify_admin_wedding_cancelled(wrequest)
-	log(request.user, "cancel", ActivityLog.CAT_WEDDING, f"Member cancelled wedding request {wrequest.id}")
+	log(request.user, "cancel", ActivityLog.CAT_WEDDING,
+		f"{wrequest.submitter.first_name} {wrequest.submitter.last_name} withdrew their wedding request.")
 	# A pending request never held its slot, so there is nothing to release.
 	WeddingRequest.objects.filter(id=wrequest.id).update(
 		status=SacramentStatus.CANCELLED, available_slot=None, updated_at=timezone.now(),
@@ -5186,7 +5428,7 @@ def member_wedding_edit(request, request_id):
 					"last_name": p_last,
 					"gender": p_gender,
 					"date_of_birth": p_dob.isoformat() if p_dob else new_json.get("date_of_birth", ""),
-					"phone": p_phone,
+					"phone": normalize_phone(p_phone),
 					"email": p_email,
 					"address": p_address,
 					"church_name": p_church,
@@ -5204,7 +5446,7 @@ def member_wedding_edit(request, request_id):
 						last_name=p_last,
 						gender=p_gender,
 						date_of_birth=p_dob if p_dob else wrequest.partner.date_of_birth,
-						phone=p_phone,
+						phone=normalize_phone(p_phone),
 						email=p_email,
 						address=p_address,
 						province=p_province,
@@ -5305,7 +5547,8 @@ def member_wedding_resubmit(request, request_id):
 	notifications.notify_admin_new_wedding_request(wrequest, review_url)
 	notify_member(wrequest.submitter, MemberNotification.CAT_WEDDING,
 		"Your wedding request has been resubmitted and is under review.")
-	log(request.user, "create", ActivityLog.CAT_WEDDING, f"Member resubmitted wedding request {wrequest.id}")
+	log(request.user, "create", ActivityLog.CAT_WEDDING,
+		f"{wrequest.submitter.first_name} {wrequest.submitter.last_name} resubmitted their wedding request.")
 	messages.success(request, "Your wedding request has been resubmitted for review.")
 	return redirect("member_wedding_status", request_id=wrequest.id)
 
@@ -5358,7 +5601,7 @@ def _dedication_initial_form(dedication, member_person):
 	else:
 		form.update(
 			other_parent_mode="non_member", other_first_name=other.first_name, other_last_name=other.last_name,
-			other_date_of_birth=other.date_of_birth.isoformat() if other.date_of_birth else "", other_phone=other.phone,
+			other_phone=other.phone,
 		)
 	return form
 
@@ -5414,26 +5657,21 @@ def _parse_member_dedication(request, member_person, dedication=None):
 		first = post.get("other_first_name", "").strip()
 		last = post.get("other_last_name", "").strip()
 		phone = post.get("other_phone", "").strip()
-		dob, dob_error = _parse_date(post.get("other_date_of_birth", ""), "Other parent's date of birth")
-		if not first or not last or dob_error or not phone:
-			return None, dob_error or "Give the other parent's first name, last name, date of birth and phone number."
-		if dob > timezone.localdate():
-			return None, "The other parent's date of birth cannot be in the future."
+		if not first or not last or not phone:
+			return None, "Give the other parent's first name, last name and phone number."
 		phone_error = _validate_phone(phone)
 		if phone_error:
 			return None, phone_error
-		other = Person.objects.filter(
-			first_name__iexact=first, last_name__iexact=last, date_of_birth=dob,
-			is_member=False, is_child_profile=False,
-		).first() or Person(
-			first_name=first, last_name=last, date_of_birth=dob, phone=phone,
-			gender="Female" if role == "father" else "Male", is_member=False,
-		)
-		if phone and not other.phone:
-			taken = _contact_taken(phone=phone, person=other, label="The other parent's")
-			if taken:
-				return None, taken
-			other.phone = phone
+		# The phone number tells whether the other parent is already on record (e.g. from an earlier child).
+		holder = phone_holder(phone)
+		if holder is None:
+			other = Person(first_name=first, last_name=last, date_of_birth=None, phone=phone,
+						   gender="Female" if role == "father" else "Male", is_member=False)
+		elif (isinstance(holder, Person) and not holder.is_member and not holder.is_child_profile
+			  and holder.first_name.lower() == first.lower() and holder.last_name.lower() == last.lower()):
+			other = holder
+		else:
+			return None, _contact_taken(phone=phone, label="The other parent's")
 	elif mode == "none":
 		reason = post.get("single_parent_reason", "").strip()
 	else:
@@ -5503,6 +5741,10 @@ def member_dedication_request(request):
 		if other is not None and other.is_member:
 			notify_member(other, MemberNotification.CAT_DEDICATION,
 						  f"{member_person} submitted a dedication request for {dedication.child}.")
+		notifications.send_dedication_update(
+			dedication, "Baby dedication request received",
+			f"{member_person} submitted a baby dedication request for {dedication.child}. The church office will review "
+			"it, and you will receive an email at each step: approval, the dedication date and the certificate.")
 		log(request.user, "create", ActivityLog.CAT_DEDICATION, f"{member_person} submitted a dedication request for {dedication.child}.")
 		messages.success(request, "Dedication request submitted. The church will set the date.")
 		return redirect("member_dashboard")
@@ -5532,6 +5774,10 @@ def member_dedication_edit(request, dedication_id):
 		previous_status = dedication.status
 		_save_member_dedication(data, dedication)
 		DedicationStatusHistory.record(dedication, request.user, "resubmit", previous_status)
+		notifications.send_dedication_update(
+			dedication, "Baby dedication request resubmitted",
+			f"{person} corrected and resubmitted the baby dedication request for {dedication.child}. "
+			"The church office will review it again.")
 		review_url = request.build_absolute_uri(reverse("admin_dedication_review", kwargs={"dedication_id": dedication.id}))
 		notifications.notify_admin_new_dedication(dedication, review_url)
 		log(request.user, "update", ActivityLog.CAT_DEDICATION, f"{person} resubmitted the dedication request for {dedication.child}.")
@@ -5561,6 +5807,10 @@ def member_dedication_cancel(request, dedication_id):
 	for parent in dedication.parents:
 		if parent.id != person.id:
 			notify_member(parent, MemberNotification.CAT_DEDICATION, f"{person} cancelled the dedication request for {dedication.child}.")
+	notifications.send_dedication_update(
+		dedication, "Baby dedication request cancelled",
+		f"{person} cancelled the baby dedication request for {dedication.child}." + (f" Reason: {reason}" if reason else ""),
+		exclude=person)
 	log(request.user, "cancel", ActivityLog.CAT_DEDICATION, f"{person} cancelled the dedication request for {dedication.child}.")
 	messages.success(request, "Dedication request cancelled.")
 	return redirect("member_dashboard")
@@ -5722,15 +5972,19 @@ class NotificationListView(TemplateView):
 
 	def get_context_data(self, **kwargs):
 		context = super().get_context_data(**kwargs)
+		user = self.request.user
 		cat = self.request.GET.get("cat", "all")
-		qs = ActivityLog.objects.select_related("actor").all()
+		view = "activity" if self.request.GET.get("view") == "activity" else "notifications"
+		qs = ActivityLog.activity_for(user) if view == "activity" else ActivityLog.notifications_for(user)
+		qs = qs.select_related("actor")
 		if cat != "all":
 			qs = qs.filter(category=cat)
 		paginator = Paginator(qs, 30)
 		context["page_obj"] = paginator.get_page(self.request.GET.get("page"))
 		context["active_cat"] = cat
+		context["active_view"] = view
 		context["categories"] = ActivityLog.CATEGORY_CHOICES
-		context["unread_total"] = ActivityLog.objects.filter(is_read=False).count()
+		context["unread_total"] = ActivityLog.notifications_for(user).filter(is_read=False).count()
 		return context
 
 
@@ -5738,7 +5992,10 @@ class NotificationListView(TemplateView):
 @staff_required
 def mark_notifications_read(request):
 	if request.method == "POST":
-		ActivityLog.objects.filter(is_read=False).update(is_read=True)
+		# Only what this person is shown: marking read never hides a system item from a system administrator.
+		ActivityLog.objects.filter(
+			id__in=ActivityLog.notifications_for(request.user).filter(is_read=False).values("id")
+		).update(is_read=True)
 	return redirect(request.POST.get("next", "admin_notifications"))
 
 
@@ -6047,11 +6304,29 @@ def contact_check(request):
 			officiant = Officiant.objects.filter(id=value).first() if _is_uuid(value) else None
 		elif kind == "user" and value.isdigit() and request.user.is_staff:
 			user = User.objects.filter(id=int(value)).first()
+	phone = request.GET.get("phone", "").strip()[:30]
+	phone_error = _validate_phone(phone) if phone else None
 	errors = contact_errors(
-		phone=request.GET.get("phone", "").strip()[:30], email=request.GET.get("email", "").strip()[:254],
+		phone=None if phone_error else phone, email=request.GET.get("email", "").strip()[:254],
 		person=person, user=user, officiant=officiant,
 	)
-	return JsonResponse({"phone": errors.get("phone", ""), "email": errors.get("email", "")})
+	if request.user.is_staff:
+		holders = {"phone": lambda: phone_holder(phone, person=person, user=user, officiant=officiant),
+				   "email": lambda: email_holder(request.GET.get("email", "").strip(), person=person, user=user,
+												 officiant=officiant)}
+		for kind in ("phone", "email"):
+			if errors.get(kind):
+				holder = holders[kind]()
+				if holder is not None:
+					errors[kind] = f"This {'phone number' if kind == 'phone' else 'email address'} is already used by {holder}."
+	saved_as = ""
+	if phone and not phone_error:
+		saved_as = f"Saved as {format_phone(phone)}"
+		country = phone_country(phone)
+		if country:
+			saved_as += f" ({country})"
+	return JsonResponse({"phone": phone_error or errors.get("phone", ""), "email": errors.get("email", ""),
+						 "phone_saved_as": saved_as})
 
 
 def _is_uuid(value):

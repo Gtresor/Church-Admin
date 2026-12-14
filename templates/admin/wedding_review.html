@@ -210,6 +210,24 @@
     height: auto;
     display: block;
   }
+  .wr-btn-quiet {
+    padding: 0.35rem 0.75rem;
+    border-radius: 0.5rem;
+    border: 1px solid #e2e8f0;
+    background: #fff;
+    color: #4a5568;
+    font-weight: 500;
+    font-size: 0.8rem;
+    cursor: pointer;
+    transition: border-color 0.15s, color 0.15s;
+  }
+  .wr-btn-quiet:hover { border-color: #a0aec0; color: #2d3748; }
+  .wr-btn-quiet.is-danger:hover { border-color: #fc8181; color: #c53030; }
+  .wr-quiet-row {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem;
+    margin-top: 0.85rem; padding-top: 0.75rem; border-top: 1px dashed #e2e8f0;
+    font-size: 0.8rem; color: #718096;
+  }
 </style>
 
 <div class="wr-page">
@@ -328,7 +346,7 @@
         <div class="row g-2">
           <div class="col-6"><div class="wr-field-group"><span class="wr-label">Gender</span><span class="wr-value">{{ item.groom.gender|default:'-' }}</span></div></div>
           <div class="col-6"><div class="wr-field-group"><span class="wr-label">Date of Birth</span><span class="wr-value">{{ item.groom.date_of_birth|date:'M d, Y'|default:'-' }}</span></div></div>
-          <div class="col-6"><div class="wr-field-group"><span class="wr-label">Phone</span><span class="wr-value">{{ item.groom.phone|default:'-' }}</span></div></div>
+          <div class="col-6"><div class="wr-field-group"><span class="wr-label">Phone</span><span class="wr-value">{{ item.groom.phone|phone|default:'-' }}</span></div></div>
           <div class="col-6"><div class="wr-field-group"><span class="wr-label">Email</span><span class="wr-value">{{ item.groom.email|default:'-' }}</span></div></div>
           {% if not item.groom.is_member %}
           <div class="col-12"><div class="wr-field-group"><span class="wr-label">Church</span><span class="wr-value">{{ item.groom_church_name|default:'Not specified' }}</span></div></div>
@@ -367,7 +385,7 @@
         <div class="row g-2">
           <div class="col-6"><div class="wr-field-group"><span class="wr-label">Gender</span><span class="wr-value">{{ item.bride.gender|default:'-' }}</span></div></div>
           <div class="col-6"><div class="wr-field-group"><span class="wr-label">Date of Birth</span><span class="wr-value">{{ item.bride.date_of_birth|date:'M d, Y'|default:'-' }}</span></div></div>
-          <div class="col-6"><div class="wr-field-group"><span class="wr-label">Phone</span><span class="wr-value">{{ item.bride.phone|default:'-' }}</span></div></div>
+          <div class="col-6"><div class="wr-field-group"><span class="wr-label">Phone</span><span class="wr-value">{{ item.bride.phone|phone|default:'-' }}</span></div></div>
           <div class="col-6"><div class="wr-field-group"><span class="wr-label">Email</span><span class="wr-value">{{ item.bride.email|default:'-' }}</span></div></div>
           {% if not item.bride.is_member %}
           <div class="col-12"><div class="wr-field-group"><span class="wr-label">Church</span><span class="wr-value">{{ item.bride_church_name|default:'Not specified' }}</span></div></div>
@@ -475,6 +493,8 @@
           <p style="font-size:0.8rem;color:#718096;margin-top:0.5rem;">Active marriage.</p>
         {% elif item.status == 'Cancelled' %}
           <span style="display:inline-flex;background:#f3f4f6;color:#4b5563;padding:0.4rem 0.9rem;border-radius:999px;font-size:0.85rem;font-weight:600;">Cancelled</span>
+        {% elif item.status == 'Rejected' %}
+          <span style="display:inline-flex;background:#fee2e2;color:#991b1b;padding:0.4rem 0.9rem;border-radius:999px;font-size:0.85rem;font-weight:600;">Declined</span>
         {% else %}
           <p style="font-size:0.85rem;color:#4a5568;margin-bottom:0.4rem;font-weight:600;">Before it can be marked married:</p>
           <ul class="list-unstyled mb-0" style="font-size:0.85rem;">
@@ -488,7 +508,7 @@
     </div>
   </div>
 
-  {% if item.status != 'Cancelled' %}
+  {% if item.status != 'Cancelled' and item.status != 'Rejected' %}
   <!-- Editable details -->
   <div class="wr-card mb-3">
     <div class="wr-section-title">Edit Wedding Details</div>
@@ -516,14 +536,14 @@
   {% endif %}
 
   <!-- Actions Panel -->
-  {% if item.status == 'Approved' or item.status == 'Scheduled' or item.status == 'Married' and not item.marriage_resolution %}
+  {% if item.status == 'Approved' or item.status == 'Scheduled' or item.status == 'Cancelled' or item.status == 'Rejected' or item.status == 'Married' and not item.marriage_resolution %}
   <div class="wr-card mb-3" style="border: 1.5px solid rgba(102, 126, 234, 0.2);">
     <div class="wr-section-title">Actions</div>
     <form method="post">
       {% csrf_token %}
       {% if item.status == 'Approved' or item.status == 'Scheduled' %}
-      <div style="background:#f7f9fc;border-radius:0.85rem;padding:1.25rem;margin-bottom:1.25rem;border:1px solid #e2e8f0;">
-        <strong style="color:#2d3748;display:block;margin-bottom:0.75rem;">{% if item.status == 'Scheduled' %}Reschedule{% else %}Schedule{% endif %} Wedding</strong>
+      <div {% if item.status == 'Scheduled' %}class="collapse" id="rescheduleBox" {% endif %}style="background:#f7f9fc;border-radius:0.85rem;padding:1.25rem;margin-bottom:1.25rem;border:1px solid #e2e8f0;">
+        <strong style="color:#2d3748;display:block;margin-bottom:0.75rem;">{% if item.status == 'Scheduled' %}Move to a new date{% else %}Schedule Wedding{% endif %}</strong>
         <div class="row g-3">
           <div class="col-md-4">
             <label class="wr-label">Wedding Slot</label>
@@ -546,7 +566,7 @@
             </select>
           </div>
           <div class="col-md-4 d-flex align-items-end">
-            <button class="wr-btn-primary w-100" name="action" value="schedule">{% if item.status == 'Scheduled' %}Reschedule{% else %}Schedule{% endif %}</button>
+            <button class="wr-btn-primary w-100" name="action" value="schedule">{% if item.status == 'Scheduled' %}Save new date{% else %}Schedule{% endif %}</button>
           </div>
         </div>
       </div>
@@ -560,6 +580,7 @@
           <span style="font-size:0.85rem;color:#718096;">"Mark as Married" becomes available once every requirement under Marriage Status is met.</span>
           {% endif %}
         {% endif %}
+        {% if item.status != 'Cancelled' and item.status != 'Rejected' %}
         <div class="dropdown">
           <button type="button" class="wr-btn-outline dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">More Actions</button>
           <ul class="dropdown-menu">
@@ -571,6 +592,7 @@
             {% endif %}
           </ul>
         </div>
+        {% endif %}
       </div>
 
       {% if item.status == 'Approved' or item.status == 'Scheduled' %}
@@ -578,13 +600,25 @@
         <label class="wr-label">Admin Note <span style="font-weight:400;text-transform:none;color:#a0aec0;font-size:0.75rem;">(optional, saved with the action above)</span></label>
         <textarea name="admin_comment" class="wr-input" rows="2" placeholder="Add a note..."></textarea>
       </div>
+      <div class="wr-quiet-row">
+        <span>Changed your mind?</span>
+        {% if item.status == 'Scheduled' %}
+        <button type="button" class="wr-btn-quiet" data-bs-toggle="collapse" data-bs-target="#rescheduleBox" aria-expanded="false" aria-controls="rescheduleBox">Reschedule</button>
+        {% endif %}
+        <button type="button" class="wr-btn-quiet is-danger" data-bs-toggle="modal" data-bs-target="#declineModal">Decline request</button>
+      </div>
+      {% elif item.status == 'Cancelled' or item.status == 'Rejected' %}
+      <div class="wr-quiet-row" style="border-top:0;margin-top:0;padding-top:0;">
+        <span>This wedding was {% if item.status == 'Cancelled' %}cancelled{% else %}declined{% endif %}. The office can still approve it; the date is then set again.</span>
+        <button class="wr-btn-quiet" name="action" value="reopen">Approve again</button>
+      </div>
       {% endif %}
     </form>
   </div>
   {% endif %}
 
   <!-- Certificate Section -->
-  {% if item.status != 'Cancelled' and item.marriage_resolution != 'Annulled' %}
+  {% if item.status != 'Cancelled' and item.status != 'Rejected' and item.marriage_resolution != 'Annulled' %}
   <div class="wr-card-sm">
     <div class="wr-section-title">Certificate</div>
     <p style="color:#718096;font-size:0.85rem;margin-bottom:0.75rem;">Generate, preview, or download the marriage certificate.</p>
@@ -695,6 +729,30 @@
         <div class="modal-footer" style="border-top:1px solid #eef2f7;padding:1rem 1.5rem;">
           <button type="button" class="wr-btn-outline" data-bs-dismiss="modal">Keep Wedding</button>
           <button type="submit" class="wr-btn-danger">Confirm Cancel</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="declineModal" tabindex="-1" aria-labelledby="declineModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content pg-modal-content">
+      <div class="modal-header pg-modal-header">
+        <h5 class="modal-title" id="declineModalLabel" style="color:#991b1b;">Decline Wedding</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="reject">
+        <div class="modal-body p-4">
+          <p style="color:#4a5568;font-size:0.9rem;margin-bottom:1rem;">Use this when the church has decided not to go ahead after approving. The slot is released, the pastors are told, and the couple sees this reason. You can approve it again later.</p>
+          <label class="wr-label">Reason <span style="color:#ef4444;">*</span></label>
+          <textarea name="admin_comment" class="wr-input" rows="3" required></textarea>
+        </div>
+        <div class="modal-footer" style="border-top:1px solid #eef2f7;padding:1rem 1.5rem;">
+          <button type="button" class="wr-btn-outline" data-bs-dismiss="modal">Keep Wedding</button>
+          <button type="submit" class="wr-btn-danger">Decline Wedding</button>
         </div>
       </form>
     </div>

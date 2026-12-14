@@ -1244,20 +1244,27 @@ class DedicationWorkflowTests(TestCase):
         self.assertIsNone(dedication.mother)
         self.assertEqual(dedication.single_parent_reason, "Mother deceased")
 
-    def test_non_member_parent_is_stored_once_with_real_details(self):
+    def test_non_member_parent_is_stored_once_without_a_birth_date(self):
         details = {"other_parent_mode": "non_member", "other_first_name": "Ana", "other_last_name": "Outside",
-                   "other_date_of_birth": "1993-03-03", "other_phone": "0788555111"}
+                   "other_phone": "0788555111"}
         self._request(**details)
         mother = BabyDedication.objects.get().mother
-        self.assertEqual((mother.gender, mother.date_of_birth), ("Female", date(1993, 3, 3)))
+        self.assertEqual((mother.gender, mother.date_of_birth, mother.phone), ("Female", None, "+250788555111"))
         self.assertFalse(mother.is_member)
-        # A second child with the same mother reuses her record.
+        # A second child with the same mother (same phone) reuses her record.
         self._request(child_first_name="Second", **details)
         self.assertEqual(Person.objects.filter(first_name="Ana", last_name="Outside").count(), 1)
 
+    def test_non_member_parent_cannot_take_someone_elses_phone(self):
+        Person.objects.create(first_name="Other", last_name="Owner", gender="Female", phone="0788555999")
+        self._request(other_parent_mode="non_member", other_first_name="Ana", other_last_name="Outside",
+                      other_phone="0788 555 999")
+        self.assertFalse(BabyDedication.objects.exists())
+        self.assertFalse(Person.objects.filter(first_name="Ana").exists())
+
     def test_non_member_parent_needs_a_phone(self):
         self._request(other_parent_mode="non_member", other_first_name="Ana", other_last_name="Outside",
-                      other_date_of_birth="1993-03-03", other_phone="")
+                      other_phone="")
         self.assertFalse(BabyDedication.objects.exists())
         self.assertFalse(Person.objects.filter(first_name="Ana").exists())
 
@@ -1717,7 +1724,7 @@ class PastorPortalTests(TestCase):
                                                     status=CounsellingSession.HELD, notes="First talk")
         Wedding.objects.filter(id=wedding.id).update(status=SacramentStatus.MARRIED)
         response = self._couple(wedding, action="record", session_id=str(session.id), outcome="Missed", notes="Changed")
-        self.assertContains(response, "no longer open")
+        self.assertContains(response, "counselling record is final")
         self.assertNotContains(response, 'value="record"')
         session.refresh_from_db()
         self.assertEqual((session.status, session.notes), (CounsellingSession.HELD, "First talk"))
@@ -2075,6 +2082,64 @@ class SystemBackupTests(TransactionTestCase):
             download.close()
             self.assertEqual(self.client.get(reverse("system_backup_download", args=["..%2Fdb.sqlite3"])).status_code, 404)
 
+    def test_backup_zip_holds_the_database_and_uploaded_files_and_is_listed(self):
+        import sqlite3
+        import zipfile
+        from pathlib import Path
+        from unittest import mock
+
+        from base.services import system_health
+
+        folder, media = Path(tempfile.mkdtemp()), Path(tempfile.mkdtemp())
+        (media / "certificates").mkdir()
+        (media / "certificates" / "cert-1.pdf").write_bytes(b"%PDF-1.4 test")
+        (folder / "db-20260101-090000.sqlite3").write_bytes(b"old")  # an older database-only backup
+        with mock.patch.object(system_health, "backup_dir", lambda: folder), self.settings(MEDIA_ROOT=str(media)):
+            self.client.force_login(self.superuser)
+            self.client.post(reverse("system_backup"))
+            newest = system_health.list_backups()[0]
+            self.assertTrue(newest["name"].endswith(".zip"))
+            self.assertTrue(newest["has_files"])
+            with zipfile.ZipFile(folder / newest["name"]) as archive:
+                names = set(archive.namelist())
+                self.assertEqual(archive.read("media/certificates/cert-1.pdf"), b"%PDF-1.4 test")
+                self.assertIn("How to restore", archive.read("RESTORE.txt").decode())
+                db_copy = Path(tempfile.mkdtemp()) / "db.sqlite3"
+                db_copy.write_bytes(archive.read("db.sqlite3"))
+            self.assertIn("db.sqlite3", names)
+            with sqlite3.connect(db_copy) as conn:
+                self.assertEqual(conn.execute("select username from auth_user").fetchone()[0], "root")
+            page = self.client.get(reverse("system_dashboard"))
+            self.assertContains(page, reverse("system_backup_download", args=[newest["name"]]))
+            self.assertContains(page, "Database only (older backup")
+            self.assertFalse(list(folder.glob("*.part")))
+
+    def test_an_unreadable_upload_is_left_out_and_reported(self):
+        import zipfile
+        from pathlib import Path
+        from unittest import mock
+
+        from base.services import system_health
+
+        folder, media = Path(tempfile.mkdtemp()), Path(tempfile.mkdtemp())
+        (media / "good.png").write_bytes(b"ok")
+        (media / "cloud-only.pdf").write_bytes(b"x")
+        real_read = Path.read_bytes
+
+        def read_bytes(path):
+            if path.name == "cloud-only.pdf":
+                raise OSError(22, "Invalid argument")
+            return real_read(path)
+
+        with mock.patch.object(system_health, "backup_dir", lambda: folder), self.settings(MEDIA_ROOT=str(media)),                 mock.patch.object(Path, "read_bytes", read_bytes):
+            self.client.force_login(self.superuser)
+            response = self.client.post(reverse("system_backup"), follow=True)
+            self.assertContains(response, "could not be read")
+            with zipfile.ZipFile(folder / system_health.list_backups()[0]["name"]) as archive:
+                self.assertIn("media/good.png", archive.namelist())
+                self.assertNotIn("media/cloud-only.pdf", archive.namelist())
+                self.assertIn("media/cloud-only.pdf", archive.read("RESTORE.txt").decode())
+
 
 class PastorProfileTests(TestCase):
     """Pastors keep a profile like members: title, names, gender, contact details, photo and login details."""
@@ -2114,10 +2179,10 @@ class PastorProfileTests(TestCase):
     def test_contact_details_and_bad_phone(self):
         self._post(action="contact", phone="+250 788 000 000", address="Kigali")
         self.officiant.refresh_from_db()
-        self.assertEqual(self.officiant.phone, "+250 788 000 000")
+        self.assertEqual(self.officiant.phone, "+250788000000")
         self._post(action="contact", phone="call me", address="Kigali")
         self.officiant.refresh_from_db()
-        self.assertEqual(self.officiant.phone, "+250 788 000 000")
+        self.assertEqual(self.officiant.phone, "+250788000000")
 
     def test_account_email_cannot_be_removed_or_shared(self):
         User.objects.create_user(username="other", password="pw", email="taken@church.org")
@@ -2593,36 +2658,37 @@ class DedicationParentsTests(TestCase):
 
     def test_existing_father_and_new_mother(self):
         response = self._post(father_id=str(self.dad.id), mother_mode="new", mother_first_name="Grace",
-                              mother_last_name="Uwimana", mother_date_of_birth="1992-03-04", mother_phone="0788000111")
+                              mother_last_name="Uwimana", mother_phone="0788000111")
         dedication = BabyDedication.objects.get(child=self.baby)
         self.assertRedirects(response, reverse("admin_dedication_review", args=[dedication.id]))
         self.assertEqual(dedication.father, self.dad)
         mother = dedication.mother
         self.assertEqual((mother.first_name, mother.gender, mother.phone, mother.is_member, mother.is_child_profile),
-                         ("Grace", "Female", "0788000111", False, False))
+                         ("Grace", "Female", "+250788000111", False, False))
 
-    def test_new_single_parent_needs_name_and_birth_date(self):
+    def test_new_single_parent_needs_name_and_phone(self):
         response = self._post(father_mode="new", father_first_name="Paul", single_parent_reason="Mother deceased")
-        self.assertContains(response, "For a new father, enter first name, last name, date of birth and phone number.")
+        self.assertContains(response, "For a new father, enter first name, last name and phone number.")
         self.assertFalse(BabyDedication.objects.exists())
         self.assertFalse(Person.objects.filter(first_name="Paul").exists())
         self.assertContains(response, 'value="Paul"')
 
     def test_new_parent_needs_a_phone_but_not_an_email(self):
         response = self._post(father_mode="new", father_first_name="Paul", father_last_name="Kayitare",
-                              father_date_of_birth="1985-01-01", single_parent_reason="Mother deceased")
-        self.assertContains(response, "date of birth and phone number")
+                              single_parent_reason="Mother deceased")
+        self.assertContains(response, "last name and phone number")
         self.assertFalse(Person.objects.filter(last_name="Kayitare").exists())
         self._post(father_mode="new", father_first_name="Paul", father_last_name="Kayitare",
-                   father_date_of_birth="1985-01-01", father_phone="0788555444", single_parent_reason="Mother deceased")
+                   father_phone="0788555444", single_parent_reason="Mother deceased")
         father = BabyDedication.objects.get(child=self.baby).father
-        self.assertEqual((father.phone, father.email), ("0788555444", ""))
+        self.assertEqual((father.phone, father.email, father.date_of_birth), ("+250788555444", "", None))
 
-    def test_new_parent_already_in_the_system_is_refused(self):
+    def test_new_parent_already_in_the_system_is_found_by_phone(self):
+        self.dad.phone = "0788555222"
+        self.dad.save()
         response = self._post(father_mode="new", father_first_name="eric", father_last_name="MUGABO",
-                              father_date_of_birth="1988-05-01", father_phone="0788555222",
-                              single_parent_reason="Mother deceased")
-        self.assertContains(response, "is already in the system")
+                              father_phone="+250 788 555 222", single_parent_reason="Mother deceased")
+        self.assertContains(response, "Eric Mugabo already uses this phone number, so they are already in the system")
         self.assertEqual(Person.objects.filter(first_name__iexact="eric").count(), 1)
 
     def test_chosen_parent_is_kept_after_an_error(self):
@@ -2632,7 +2698,7 @@ class DedicationParentsTests(TestCase):
 
     def test_failed_save_leaves_no_new_parent_behind(self):
         response = self._post(father_mode="new", father_first_name="Paul", father_last_name="Mugabo",
-                              father_date_of_birth="1985-01-01", father_phone="0788555333", single_parent_reason="")
+                              father_phone="0788555333", single_parent_reason="")
         self.assertContains(response, "Only one parent is named")
         self.assertFalse(Person.objects.filter(first_name="Paul").exists())
 
@@ -3131,7 +3197,7 @@ class ContactUniquenessTests(TestCase):
             is_active="on"), follow=True)
         self.assertNotContains(response, "already used")
         self.grace.refresh_from_db()
-        self.assertEqual(self.grace.phone, "0788123456")
+        self.assertEqual(self.grace.phone, "+250788123456")
 
     def test_a_member_login_shares_its_email_with_its_own_person_record(self):
         user = User.objects.create_user("grace", email="grace@example.com", password="pw-12345678")
@@ -3168,3 +3234,1075 @@ class ContactUniquenessTests(TestCase):
         response = self.client.get(reverse("admin_member_edit", args=[self.grace.id]))
         self.assertContains(response, reverse("contact_check"))
         self.assertContains(response, f'data-contact-owner="person:{self.grace.id}"')
+
+
+class PhoneFormatTests(TestCase):
+    """Phone numbers are stored with their country code and shown the same way everywhere."""
+
+    def setUp(self):
+        self.admin = User.objects.create_user("office", password="pw-12345678", is_staff=True)
+        self.client.force_login(self.admin)
+
+    def test_rwandan_numbers_typed_any_way_are_stored_the_same(self):
+        from base.services.phones import parse_phone
+
+        for typed in ("0788 123 456", "788123456", "250788123456", "+250 788-123-456", "00250788123456"):
+            self.assertEqual(parse_phone(typed), ("+250788123456", None), typed)
+
+    def test_foreign_numbers_keep_their_own_country_code(self):
+        from base.services.phones import format_phone, parse_phone, phone_country
+
+        self.assertEqual(parse_phone("+256 772 123 456"), ("+256772123456", None))
+        self.assertEqual(parse_phone("0044 7911 123456")[0], "+447911123456")
+        self.assertEqual(format_phone("+233201234567"), "+233 20 123 4567")
+        self.assertEqual(phone_country("+256772123456"), "Uganda")
+
+    def test_numbers_that_are_not_valid_are_refused(self):
+        from base.services.phones import parse_phone
+
+        for typed in ("12345", "+25078812345", "0788abc456", "+999 123 456 789"):
+            self.assertEqual(parse_phone(typed)[0], "", typed)
+            self.assertIn("valid phone number", parse_phone(typed)[1], typed)
+        response = self.client.post(reverse("admin_member_create"), {
+            "first_name": "Eric", "last_name": "Mugisha", "gender": "Male", "date_of_birth": "1992-02-02",
+            "marital_status": "Single", "phone": "07881234"})
+        self.assertContains(response, "valid phone number")
+        self.assertFalse(Person.objects.filter(first_name="Eric").exists())
+
+    def test_a_saved_number_is_stored_and_shown_in_the_standard_form(self):
+        self.client.post(reverse("admin_member_create"), {
+            "first_name": "Eric", "last_name": "Mugisha", "gender": "Male", "date_of_birth": "1992-02-02",
+            "marital_status": "Single", "phone": "0788 123 456", "emergency_contact_phone": "+256772123456"})
+        person = Person.objects.get(first_name="Eric")
+        self.assertEqual((person.phone, person.emergency_contact_phone), ("+250788123456", "+256772123456"))
+        response = self.client.get(reverse("admin_person_detail", args=[person.id]))
+        self.assertContains(response, "+250 788 123 456")
+        self.assertContains(response, "+256 772 123456")
+
+    def test_search_finds_a_number_however_it_is_typed(self):
+        Person.objects.create(first_name="Ana", last_name="Uwera", gender="Female", date_of_birth=date(1990, 1, 1),
+                              phone="0788123456")
+        for typed in ("0788 123", "788123", "+250788"):
+            data = self.client.get(reverse("admin_person_search"), {"q": typed}).json()
+            self.assertEqual([r["name"] for r in data["results"]], ["Ana Uwera"], typed)
+            self.assertIn("+250 788 123 456", data["results"][0]["detail"])
+
+    def test_live_check_says_how_the_number_will_be_saved(self):
+        url = reverse("contact_check")
+        data = self.client.get(url, {"phone": "0788 123 456"}).json()
+        self.assertEqual((data["phone"], data["phone_saved_as"]), ("", "Saved as +250 788 123 456 (Rwanda)"))
+        data = self.client.get(url, {"phone": "+256772123456"}).json()
+        self.assertEqual(data["phone_saved_as"], "Saved as +256 772 123456 (Uganda)")
+        data = self.client.get(url, {"phone": "12345"}).json()
+        self.assertIn("valid phone number", data["phone"])
+
+
+class NotificationAudienceTests(TestCase):
+    """The bell tells church staff what others did that matters; system items go only to system administrators."""
+
+    def setUp(self):
+        from base._log import log
+
+        self.log = log
+        self.root = User.objects.create_superuser("root", password="pw-12345678", email="root@example.com")
+        self.office = User.objects.create_user("office", password="pw-12345678", is_staff=True)
+        self.clerk = User.objects.create_user("clerk", password="pw-12345678", is_staff=True)
+        self.member = User.objects.create_user("agape", password="pw-12345678")
+
+    def _bell(self, user):
+        return list(ActivityLog.notifications_for(user).values_list("description", flat=True))
+
+    def test_routine_office_work_and_logins_are_not_notifications(self):
+        self.log(self.clerk, "update", ActivityLog.CAT_BAPTISM, "Baptism details updated for Ana.")
+        self.log(self.clerk, "login", ActivityLog.CAT_AUTH, "Clerk logged in.")
+        self.log(self.clerk, "generate", ActivityLog.CAT_CERTIFICATE, "Baptism certificate generated for Ana.")
+        self.assertEqual(self._bell(self.office), [])
+        self.assertEqual(self._bell(self.root), [])
+        # still in the history
+        self.assertEqual(ActivityLog.activity_for(self.office).count(), 3)
+
+    def test_members_pastors_and_deletions_are_notifications_but_not_your_own(self):
+        self.log(self.member, "create", ActivityLog.CAT_BAPTISM, "Agape submitted a baptism request.")
+        self.log(self.clerk, "delete", ActivityLog.CAT_BAPTISM, "Baptism deleted: Baptism of Ana.")
+        self.assertCountEqual(self._bell(self.office),
+                              ["Agape submitted a baptism request.", "Baptism deleted: Baptism of Ana."])
+        self.assertEqual(self._bell(self.clerk), ["Agape submitted a baptism request."])
+
+    def test_system_items_reach_only_system_administrators(self):
+        self.log(self.clerk, "update", ActivityLog.CAT_AUTH, "Account 'x' role changed: staff → superuser.",
+                 audience=ActivityLog.AUDIENCE_SYSTEM)
+        self.assertEqual(self._bell(self.office), [])
+        self.assertEqual(self._bell(self.root), ["Account 'x' role changed: staff → superuser."])
+        self.assertEqual(ActivityLog.activity_for(self.office).count(), 0)
+
+        # A church admin marking everything read leaves the system item unread for the system administrator.
+        self.client.force_login(self.office)
+        self.client.post(reverse("admin_notifications_mark_read"))
+        self.assertTrue(ActivityLog.objects.get().is_read is False)
+
+    def test_staff_account_changes_are_system_items_member_logins_are_routine(self):
+        self.client.force_login(self.root)
+        target = User.objects.create_user("helper", password="pw-12345678", is_staff=True)
+        self.client.post(reverse("admin_user_toggle_active", args=[target.id]))
+        self.client.post(reverse("admin_user_toggle_active", args=[self.member.id]))
+        entries = dict(ActivityLog.objects.values_list("description", "audience"))
+        self.assertEqual(entries["Account 'helper' deactivated."], ActivityLog.AUDIENCE_SYSTEM)
+        self.assertEqual(entries["Account 'agape' deactivated."], ActivityLog.AUDIENCE_LOG)
+
+    def test_notifications_page_has_both_views(self):
+        self.log(self.member, "create", ActivityLog.CAT_BAPTISM, "Agape submitted a baptism request.")
+        self.log(self.office, "update", ActivityLog.CAT_BAPTISM, "Baptism details updated for Ana.")
+        self.client.force_login(self.office)
+        page = self.client.get(reverse("admin_notifications"))
+        self.assertContains(page, "Agape submitted a baptism request.")
+        self.assertNotContains(page, "Baptism details updated for Ana.")
+        page = self.client.get(reverse("admin_notifications"), {"view": "activity"})
+        self.assertContains(page, "Baptism details updated for Ana.")
+
+
+class OptionalBirthDateTests(TestCase):
+    """A person may have no date of birth; anything that depends on age asks for it."""
+
+    def setUp(self):
+        self.client.force_login(User.objects.create_user("office", password="pw-12345678", is_staff=True))
+
+    def test_visitor_without_a_birthday_is_not_given_a_made_up_one(self):
+        self.client.post(reverse("admin_visitor_register"), {"first_name": "New", "last_name": "Visitor",
+                                                             "phone": "0788111222"})
+        self.assertIsNone(Person.objects.get(first_name="New").date_of_birth)
+
+    def test_a_wedding_needs_both_birth_dates(self):
+        from base.views import _wedding_eligibility_errors
+
+        groom = Person.objects.create(first_name="Paul", last_name="Kayitare", gender="Male")
+        bride = Person.objects.create(first_name="Ana", last_name="Uwera", gender="Female", date_of_birth=date(1995, 1, 1))
+        errors = _wedding_eligibility_errors(groom, bride, on_date=timezone.localdate())
+        self.assertIn("Paul Kayitare's date of birth is not recorded", " ".join(errors))
+
+    def test_baptism_needs_the_birth_date(self):
+        from base.views import _baptism_age_error
+
+        person = Person.objects.create(first_name="Paul", last_name="Kayitare", gender="Male")
+        self.assertIn("date of birth is not recorded", _baptism_age_error(person, timezone.localdate()))
+
+    def test_staff_live_check_names_who_has_the_number(self):
+        Person.objects.create(first_name="Grace", last_name="Uwase", gender="Female", phone="0788123456",
+                              email="grace@example.com")
+        data = self.client.get(reverse("contact_check"), {"phone": "+250788123456"}).json()
+        self.assertEqual(data["phone"], "This phone number is already used by Grace Uwase.")
+        data = self.client.get(reverse("contact_check"), {"email": "GRACE@example.com"}).json()
+        self.assertEqual(data["email"], "This email address is already used by Grace Uwase.")
+        member = User.objects.create_user("member", password="pw-12345678")
+        self.client.force_login(member)
+        data = self.client.get(reverse("contact_check"), {"phone": "+250788123456"}).json()
+        self.assertEqual(data["phone"], "This phone number is already used by someone else in the system.")
+
+
+@override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+class SignUpCodeTests(TestCase):
+    """Creating a member account needs a code emailed to the member record, so a stranger cannot claim it."""
+
+    def setUp(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        self.member = Person.objects.create(first_name="Grace", last_name="Uwase", gender="Female",
+                                            date_of_birth=date(1990, 5, 1), is_member=True,
+                                            email="grace@example.com", phone="+250788123456", district="Gasabo")
+
+    def _code(self):
+        from django.core import mail
+
+        return mail.outbox[-1].subject.split()[0]
+
+    def test_lookup_sends_a_code_and_returns_no_personal_details(self):
+        from django.core import mail
+
+        self.assertEqual(self.client.get(reverse("member_account_lookup"), {"phone": "0788123456"}).status_code, 405)
+        response = self.client.post(reverse("member_account_lookup"), {"phone": "0788123456"})
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["sent_to"], "gr***@example.com")
+        for leaked in ("Grace", "Uwase", "1990", "Gasabo", "person_id"):
+            self.assertNotIn(leaked, response.content.decode())
+        self.assertEqual(mail.outbox[-1].to, ["grace@example.com"])
+        self.assertRegex(self._code(), r"^\d{6}$")
+
+    def test_account_cannot_be_created_without_the_code(self):
+        response = self.client.post(reverse("member_register"), {
+            "person_id": str(self.member.id), "lookup_method": "phone", "phone": "0788123456",
+            "username": "intruder", "password": "Sunrise-Hills-42", "confirm_password": "Sunrise-Hills-42",
+            "privacy_consent": "on",
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(User.objects.filter(username="intruder").exists())
+        self.client.post(reverse("member_account_lookup"), {"phone": "0788123456"})
+        self.client.post(reverse("member_register"), {
+            "username": "intruder", "password": "Sunrise-Hills-42", "confirm_password": "Sunrise-Hills-42",
+            "privacy_consent": "on",
+        })
+        self.assertFalse(User.objects.filter(username="intruder").exists())
+
+    def test_wrong_codes_are_limited_and_the_right_code_shows_the_record(self):
+        self.client.post(reverse("member_account_lookup"), {"email": "grace@example.com"})
+        code = self._code()
+        wrong = "000000" if code != "000000" else "111111"
+        response = self.client.post(reverse("member_account_verify"), {"code": wrong})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("4 attempts left", response.json()["error"])
+        response = self.client.post(reverse("member_account_verify"), {"code": code})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["first_name"], "Grace")
+        for _ in range(5):
+            self.client.post(reverse("member_account_lookup"), {"email": "grace@example.com"})
+        self.assertEqual(self.client.post(reverse("member_account_lookup"), {"email": "grace@example.com"}).status_code, 429)
+
+    def test_five_wrong_codes_end_the_attempt(self):
+        self.client.post(reverse("member_account_lookup"), {"email": "grace@example.com"})
+        code = self._code()
+        wrong = "000000" if code != "000000" else "111111"
+        for _ in range(5):
+            self.client.post(reverse("member_account_verify"), {"code": wrong})
+        response = self.client.post(reverse("member_account_verify"), {"code": code})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("new code", response.json()["error"])
+
+    def test_verified_member_signs_up_with_a_strong_password_and_consent(self):
+        self.client.post(reverse("member_account_lookup"), {"phone": "+250 788 123 456"})
+        self.client.post(reverse("member_account_verify"), {"code": self._code()})
+        page = self.client.get(reverse("member_register"))
+        self.assertContains(page, 'value="Grace"')
+        form = {"username": "grace", "password": "12345678", "confirm_password": "12345678"}
+        response = self.client.post(reverse("member_register"), {**form, "privacy_consent": "on"})
+        self.assertContains(response, "entirely numeric")
+        form.update(password="Sunrise-Hills-42", confirm_password="Sunrise-Hills-42")
+        response = self.client.post(reverse("member_register"), form)
+        self.assertContains(response, "privacy notice")
+        self.assertFalse(User.objects.filter(username="grace").exists())
+        response = self.client.post(reverse("member_register"), {**form, "privacy_consent": "on"})
+        self.assertRedirects(response, reverse("member_dashboard"), fetch_redirect_response=False)
+        account = MemberAccount.objects.get(person=self.member)
+        self.assertEqual(account.user.email, "grace@example.com")
+        self.assertIsNotNone(account.privacy_consent_at)
+
+    def test_member_without_email_is_sent_to_the_office(self):
+        self.member.email = ""
+        self.member.save()
+        response = self.client.post(reverse("member_account_lookup"), {"phone": "0788123456"})
+        self.assertEqual(response.status_code, 409)
+        self.assertIn("church office", response.json()["error"])
+
+
+class LoginProtectionTests(TestCase):
+    def setUp(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        self.user = User.objects.create_user(username="office", password="Right-Pass-2026", email="office@example.com",
+                                             is_staff=True)
+
+    def test_five_wrong_passwords_lock_the_account_for_a_while(self):
+        for _ in range(5):
+            self.client.post(reverse("login"), {"username": "office", "password": "wrong"})
+        response = self.client.post(reverse("login"), {"username": "office", "password": "Right-Pass-2026"})
+        self.assertContains(response, "Too many wrong passwords")
+        self.assertNotIn("_auth_user_id", self.client.session)
+        LoginEvent.objects.update(created_at=timezone.now() - timedelta(minutes=16))
+        response = self.client.post(reverse("login"), {"username": "office", "password": "Right-Pass-2026"})
+        self.assertEqual(response.status_code, 302)
+
+    def test_forgot_password_emails_a_one_time_link(self):
+        from django.core import mail
+
+        self.assertContains(self.client.get(reverse("login")), reverse("password_reset"))
+        self.client.post(reverse("password_reset"), {"email": "office@example.com"})
+        self.assertEqual(len(mail.outbox), 1)
+        link = next(word for word in mail.outbox[0].body.split() if "/password/reset/" in word)
+        path = link.split("://", 1)[1].split("/", 1)[1]
+        response = self.client.get("/" + path, follow=True)
+        response = self.client.post(response.redirect_chain[-1][0], {
+            "new_password1": "Brand-New-Pass-77", "new_password2": "Brand-New-Pass-77"})
+        self.assertRedirects(response, reverse("password_reset_complete"))
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password("Brand-New-Pass-77"))
+
+    def test_unknown_email_gets_the_same_answer_and_no_email(self):
+        from django.core import mail
+
+        response = self.client.post(reverse("password_reset"), {"email": "nobody@example.com"})
+        self.assertRedirects(response, reverse("password_reset_done"))
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_users_bulk_delete_is_refused(self):
+        from django.contrib.auth.models import User as U
+
+        self.user.is_superuser = True
+        self.user.save()
+        other = U.objects.create_user(username="someone", password="x")
+        self.client.force_login(self.user)
+        self.client.post(reverse("admin_user_bulk_action"), {"bulk_action": "delete", "selected_ids": [other.id]})
+        self.assertTrue(U.objects.filter(id=other.id).exists())
+
+    def test_member_password_change_needs_the_current_password(self):
+        person = Person.objects.create(first_name="Eric", last_name="M", gender="Male", is_member=True)
+        member = User.objects.create_user(username="eric", password="Old-Pass-2026")
+        MemberAccount.objects.create(user=member, person=person)
+        self.client.force_login(member)
+        form = {"action": "password", "new_password": "New-Pass-2027", "confirm_password": "New-Pass-2027"}
+        self.client.post(reverse("member_profile"), {**form, "current_password": "wrong"})
+        member.refresh_from_db()
+        self.assertTrue(member.check_password("Old-Pass-2026"))
+        self.client.post(reverse("member_profile"), {**form, "current_password": "Old-Pass-2026"})
+        member.refresh_from_db()
+        self.assertTrue(member.check_password("New-Pass-2027"))
+
+
+@override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+class ProtectedFileTests(TestCase):
+    def setUp(self):
+        import os
+        from django.conf import settings
+
+        for folder in ("wedding_health_documents", "certificates", "member_profiles"):
+            os.makedirs(os.path.join(settings.MEDIA_ROOT, folder), exist_ok=True)
+            with open(os.path.join(settings.MEDIA_ROOT, folder, "file.pdf"), "wb") as handle:
+                handle.write(b"%PDF-1.4")
+        self.staff = User.objects.create_user(username="office", password="x", is_staff=True)
+        self.person = Person.objects.create(first_name="Ruth", last_name="K", gender="Female", is_member=True,
+                                            date_of_birth=date(1995, 1, 1))
+        self.member = User.objects.create_user(username="ruth", password="x")
+        MemberAccount.objects.create(user=self.member, person=self.person)
+        other = Person.objects.create(first_name="Paul", last_name="N", gender="Male", is_member=True)
+        self.other_user = User.objects.create_user(username="paul", password="x")
+        MemberAccount.objects.create(user=self.other_user, person=other)
+        baptism = Baptism.objects.create(person=self.person)
+        Certificate.objects.create(service_type=Certificate.BAPTISM, content_type=ContentType.objects.get_for_model(Baptism),
+                                   object_id=baptism.id, design_template="classic", certificate_file="certificates/file.pdf")
+
+    def _get(self, user, path):
+        self.client.logout()
+        if user:
+            self.client.force_login(user)
+        return self.client.get("/media/" + path)
+
+    def test_health_documents_are_for_staff_only(self):
+        self.assertEqual(self._get(None, "wedding_health_documents/file.pdf").status_code, 302)
+        self.assertEqual(self._get(self.member, "wedding_health_documents/file.pdf").status_code, 404)
+        self.assertEqual(self._get(self.staff, "wedding_health_documents/file.pdf").status_code, 200)
+
+    def test_certificate_files_are_for_staff_and_their_owner(self):
+        self.assertEqual(self._get(self.member, "certificates/file.pdf").status_code, 200)
+        self.assertEqual(self._get(self.other_user, "certificates/file.pdf").status_code, 404)
+        self.assertEqual(self._get(self.staff, "certificates/file.pdf").status_code, 200)
+
+    def test_photos_need_a_signed_in_user_and_paths_cannot_escape(self):
+        self.assertEqual(self._get(None, "member_profiles/file.pdf").status_code, 302)
+        self.assertEqual(self._get(self.other_user, "member_profiles/file.pdf").status_code, 200)
+        self.assertEqual(self._get(self.staff, "../db.sqlite3").status_code, 404)
+
+
+class PrivacyTests(TestCase):
+    def setUp(self):
+        self.person = Person.objects.create(first_name="Ruth", last_name="K", gender="Female", is_member=True,
+                                            phone="+250788000111", email="ruth@example.com")
+        self.member = User.objects.create_user(username="ruth", password="x", email="ruth@example.com")
+        self.account = MemberAccount.objects.create(user=self.member, person=self.person)
+        self.client.force_login(self.member)
+
+    def test_privacy_notice_is_public_and_linked_from_sign_in(self):
+        self.client.logout()
+        self.assertContains(self.client.get(reverse("privacy_notice")), "058/2021")
+        self.assertContains(self.client.get(reverse("member_register")), reverse("privacy_notice"))
+
+    def test_member_agrees_from_the_dashboard(self):
+        self.assertContains(self.client.get(reverse("member_dashboard")), "I have read it and agree")
+        self.client.post(reverse("member_privacy_accept"))
+        self.account.refresh_from_db()
+        self.assertIsNotNone(self.account.privacy_consent_at)
+        self.assertNotContains(self.client.get(reverse("member_dashboard")), "I have read it and agree")
+
+    def test_member_downloads_their_data(self):
+        import json
+
+        response = self.client.get(reverse("member_data_download"))
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("attachment", response["Content-Disposition"])
+        data = json.loads(response.content)
+        self.assertEqual(data["person"]["phone"], "+250788000111")
+        self.assertEqual(data["account"]["username"], "ruth")
+
+    def test_data_request_reaches_the_office(self):
+        from base.models import ActivityLog
+
+        self.client.post(reverse("member_data_request"), {"kind": "delete", "details": "Please remove my old address."})
+        entry = ActivityLog.objects.get(action="data_request")
+        self.assertEqual(entry.audience, ActivityLog.AUDIENCE_OFFICE)
+        self.assertIn("delete their personal data", entry.description)
+        staff = User.objects.create_user(username="office", password="x", is_staff=True)
+        self.assertIn(entry, ActivityLog.notifications_for(staff))
+
+
+class EmailFailureTests(TestCase):
+    """When an email cannot be sent, the person is told so instead of waiting for it."""
+
+    def setUp(self):
+        from django.core.cache import cache
+
+        cache.clear()
+
+    def test_sign_up_says_when_the_code_could_not_be_sent(self):
+        from unittest import mock
+        from base.models import ActivityLog
+
+        Person.objects.create(first_name="Grace", last_name="Uwase", gender="Female", is_member=True,
+                              email="grace@example.com", phone="+250788123456")
+        with mock.patch("django.core.mail.EmailMessage.send", side_effect=OSError("network down")):
+            response = self.client.post(reverse("member_account_lookup"), {"phone": "0788123456"})
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("could not send the code", response.json()["error"])
+        self.assertTrue(ActivityLog.objects.filter(action="email_failed", audience=ActivityLog.AUDIENCE_SYSTEM).exists())
+        # The failed attempt does not count against the member's limit of codes.
+        for _ in range(3):
+            self.assertEqual(self.client.post(reverse("member_account_lookup"), {"phone": "0788123456"}).status_code, 200)
+
+    def test_password_reset_says_when_the_email_could_not_be_sent(self):
+        from unittest import mock
+
+        User.objects.create_user(username="office", password="x", email="office@example.com")
+        with mock.patch("django.core.mail.EmailMessage.send", side_effect=OSError("network down")):
+            response = self.client.post(reverse("password_reset"), {"email": "office@example.com"}, follow=True)
+        self.assertRedirects(response, reverse("password_reset"))
+        self.assertContains(response, "could not send the reset email")
+
+
+@override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+class UpdateEmailTests(TestCase):
+    """Emails for wedding cancellations, recorded marriages, counselling and certificates."""
+
+    setUp = WeddingWorkflowTests.setUp
+    _slot = WeddingWorkflowTests._slot
+    _wedding = WeddingWorkflowTests._wedding
+    _review = WeddingWorkflowTests._review
+    _married_wedding = WeddingWorkflowTests._married_wedding
+
+    def _person(self, first, gender, dob, member=False):
+        return Person.objects.create(first_name=first, last_name="Test", gender=gender, date_of_birth=dob,
+                                     is_member=member, email=f"{first.lower()}@example.com")
+
+    def _sent_to(self, subject_part):
+        from django.core import mail
+
+        return sorted(address for message in mail.outbox if subject_part in message.subject for address in message.to)
+
+    def test_cancelled_wedding_emails_the_couple_with_the_reason(self):
+        from django.core import mail
+
+        wedding = self._wedding()
+        self._review(wedding, action="cancel", admin_comment="The church hall is closed for repairs.")
+        self.assertEqual(self._sent_to("wedding has been cancelled"), ["bella@example.com", "gabriel@example.com"])
+        self.assertIn("closed for repairs", mail.outbox[-1].body)
+
+    def test_recorded_marriage_emails_the_register_number(self):
+        from django.core import mail
+
+        wedding = self._married_wedding()
+        self.assertEqual(self._sent_to("marriage has been recorded"), ["bella@example.com", "gabriel@example.com"])
+        self.assertIn(wedding.register_number, mail.outbox[-1].body)
+
+    def test_cancelled_wedding_request_emails_the_couple(self):
+        request = WeddingRequest.objects.create(submitter=self.groom, partner=self.bride, submitter_role="groom")
+        self.client.post(reverse("admin_wedding_request_review", args=[request.id]),
+                         {"action": "cancel", "admin_comment": "Missing documents."})
+        self.assertEqual(self._sent_to("wedding request has been cancelled"), ["bella@example.com", "gabriel@example.com"])
+
+    def test_counselling_sign_off_email(self):
+        from base import notifications
+
+        notifications.send_counselling_complete(self._wedding())
+        self.assertEqual(self._sent_to("counselling complete"), ["bella@example.com", "gabriel@example.com"])
+
+    def test_certificate_ready_is_emailed_once(self):
+        wedding = self._wedding()
+        self.client.post(reverse("admin_generate_wedding_certificate", args=[wedding.id]))
+        self.assertEqual(self._sent_to("certificate is ready"), ["bella@example.com", "gabriel@example.com"])
+        certificate = Certificate.objects.get(object_id=wedding.id)
+        from django.core import mail
+        self.assertIn(certificate.certificate_number, mail.outbox[-1].body)
+        self.client.post(reverse("admin_generate_wedding_certificate", args=[wedding.id]))
+        self.assertEqual(len(self._sent_to("certificate is ready")), 2)
+
+
+class AccountSecurityEmailTests(TestCase):
+    def setUp(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        self.user = User.objects.create_user(username="ruth", password="Old-Pass-2026", email="ruth@example.com")
+
+    def _subjects(self):
+        from django.core import mail
+
+        return [(message.subject, message.to) for message in mail.outbox]
+
+    def test_new_accounts_do_not_get_a_change_email(self):
+        self.assertEqual(self._subjects(), [])
+
+    def test_password_change_is_emailed(self):
+        self.user.set_password("New-Pass-2027")
+        self.user.save()
+        self.assertEqual(self._subjects(), [("Your password was changed", ["ruth@example.com"])])
+
+    def test_signing_in_does_not_count_as_a_change(self):
+        self.assertTrue(self.client.login(username="ruth", password="Old-Pass-2026"))
+        self.user.refresh_from_db()
+        self.user.first_name = "Ruth"
+        self.user.save()
+        self.assertEqual(self._subjects(), [])
+
+    def test_email_change_is_sent_to_the_old_address(self):
+        self.user.email = "new@example.com"
+        self.user.save(update_fields=["email"])
+        self.assertEqual(self._subjects(), [("Your account email address was changed", ["ruth@example.com"])])
+
+    def test_owner_is_told_when_sign_in_is_paused(self):
+        for _ in range(7):
+            self.client.post(reverse("login"), {"username": "ruth", "password": "wrong"})
+        self.assertEqual(self._subjects(), [("Sign-in paused after several wrong passwords", ["ruth@example.com"])])
+
+    def test_welcome_email_says_to_change_the_temporary_password(self):
+        from django.core import mail
+        from base import notifications
+
+        person = Person.objects.create(first_name="Eric", last_name="M", gender="Male", email="eric@example.com")
+        notifications.send_welcome(person, username="eric", temp_password="Temp-Pass-1")
+        self.assertIn("change it to one only", mail.outbox[-1].alternatives[0][0])
+
+
+class StaffAndPastorWelcomeTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_superuser(username="root", password="Root-Pass-2026", email="root@example.com")
+        self.client.force_login(self.admin)
+
+    def _welcome(self):
+        from django.core import mail
+
+        return [m for m in mail.outbox if "Your Account is Ready" in m.subject]
+
+    def test_staff_account_gets_a_welcome_email_with_the_temporary_password(self):
+        self.client.post(reverse("admin_user_create"), {
+            "account_type": "staff", "username": "office2", "email": "office2@example.com", "first_name": "Alice",
+            "password": "Temp-Office-2026", "confirm_password": "Temp-Office-2026",
+        })
+        self.assertTrue(User.objects.filter(username="office2", is_staff=True).exists())
+        welcome = self._welcome()
+        self.assertEqual(welcome[0].to, ["office2@example.com"])
+        html = welcome[0].alternatives[0][0]
+        self.assertIn("Temp-Office-2026", html)
+        self.assertIn("church office account", html)
+        self.assertIn("change it to one only", html)
+
+    def test_pastor_login_gets_a_welcome_email(self):
+        officiant = Officiant.objects.create(name="Pastor John", first_name="John", last_name="K", title="Pastor")
+        self.client.post(reverse("admin_officiant_login", args=[officiant.id]), {
+            "login_action": "create", "username": "pjohn", "email": "john@example.com", "password": "Temp-Pastor-2026",
+        })
+        welcome = self._welcome()
+        self.assertEqual(welcome[0].to, ["john@example.com"])
+        self.assertIn("pastor portal", welcome[0].alternatives[0][0])
+
+
+@override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+class DedicationProgressEmailTests(TestCase):
+    """Parents who gave an email address hear about every step of their child's dedication request."""
+
+    setUp = DedicationWorkflowTests.setUp
+    _child = DedicationWorkflowTests._child
+    _dedication = DedicationWorkflowTests._dedication
+    _request = DedicationWorkflowTests._request
+
+    def _give_emails(self):
+        Person.objects.filter(pk=self.father.pk).update(email="john@example.com")
+        Person.objects.filter(pk=self.mother.pk).update(email="mary@example.com")
+        self.father.refresh_from_db()
+        self.mother.refresh_from_db()
+
+    def _sent(self, subject_part):
+        from django.core import mail
+
+        return sorted(a for m in mail.outbox if subject_part in m.subject for a in m.to)
+
+    def test_both_parents_hear_that_the_request_was_received(self):
+        self._give_emails()
+        self._request()
+        self.assertEqual(self._sent("request received"), ["john@example.com", "mary@example.com"])
+
+    def test_parent_without_email_is_skipped(self):
+        Person.objects.filter(pk=self.mother.pk).update(email="mary@example.com")
+        self._request()
+        self.assertEqual(self._sent("request received"), ["mary@example.com"])
+
+    def test_approval_and_cancellation_by_the_office_are_emailed_with_the_reason(self):
+        from django.core import mail
+
+        self._give_emails()
+        dedication = self._dedication(status=SacramentStatus.PENDING)
+        self.client.force_login(self.admin)
+        self.client.post(reverse("admin_dedication_review", args=[dedication.id]), {"action": "approve"})
+        self.assertEqual(self._sent("Approved"), ["john@example.com", "mary@example.com"])
+        self.client.post(reverse("admin_dedication_review", args=[dedication.id]),
+                         {"action": "cancel", "admin_comment": "The family moved to another parish."})
+        cancelled = [m for m in mail.outbox if "Update on Your Baby Dedication" in m.subject]
+        self.assertEqual(len(cancelled), 2)
+        self.assertIn("moved to another parish", cancelled[0].alternatives[0][0])
+
+    def test_the_other_parent_hears_when_one_parent_cancels(self):
+        self._give_emails()
+        dedication = self._dedication(status=SacramentStatus.PENDING, requested_by=self.father)
+        self.client.force_login(self.member_user)
+        self.client.post(reverse("member_dedication_cancel", args=[dedication.id]), {"reason": "Moving away"})
+        self.assertEqual(self._sent("request cancelled"), ["mary@example.com"])
+
+    def test_parents_are_emailed_when_the_office_deletes_an_open_request(self):
+        self._give_emails()
+        dedication = self._dedication(status=SacramentStatus.PENDING)
+        self.client.force_login(self.admin)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.post(reverse("admin_delete_review", kwargs={"kind": "dedication", "pk": dedication.id}),
+                             {"action": "delete", "reason": "Entered twice by mistake."})
+        self.assertFalse(BabyDedication.objects.filter(pk=dedication.pk).exists())
+        self.assertEqual(self._sent("removed by the church office"), ["john@example.com", "mary@example.com"])
+
+    def test_parent_hears_when_the_office_registers_a_request(self):
+        Person.objects.filter(pk=self.mother.pk).update(email="mary@example.com")
+        self.client.force_login(self.admin)
+        self.client.post(reverse("admin_dedication_create"), {
+            "child_mode": "new", "child_first_name": "Walk", "child_last_name": "In", "child_gender": "Male",
+            "child_date_of_birth": (self.today - timedelta(days=60)).isoformat(),
+            "father_id": "", "mother_id": str(self.mother.id), "single_parent_reason": "Single mother",
+            "scripture_reference": "Psalm 23:1", "scripture_text": "The Lord is my shepherd.",
+        })
+        self.assertEqual(self._sent("request registered"), ["mary@example.com"])
+
+
+class BaptismChangeOfMindTests(TestCase):
+    """The office can move a scheduled baptism, decline an accepted one and approve a cancelled one again."""
+
+    setUp = BaptismWorkflowTests.setUp
+    _baptism = BaptismWorkflowTests._baptism
+    _review = BaptismWorkflowTests._review
+
+    def _scheduled(self):
+        baptism = self._baptism(status=SacramentStatus.APPROVED, preparation_completed=True)
+        self._review(baptism, action="schedule", available_slot=str(self.slot.id), officiant_id=str(self.officiant.id))
+        baptism.refresh_from_db()
+        self.assertEqual(baptism.status, SacramentStatus.SCHEDULED)
+        return baptism
+
+    def test_a_scheduled_baptism_can_be_moved_to_another_date(self):
+        from django.core import mail
+
+        baptism = self._scheduled()
+        Person.objects.filter(pk=baptism.person_id).update(email="ana@example.com")
+        baptism.refresh_from_db()
+        baptism.officiant_confirmed_at = timezone.now()
+        baptism.save()
+        later = AvailableSlot.objects.create(activity_type=AvailableSlot.ACTIVITY_BAPTISM,
+                                             date=timezone.localdate() + timedelta(days=21))
+        mail.outbox.clear()
+        self._review(baptism, action="schedule", available_slot=str(later.id), officiant_id=str(self.officiant.id))
+        baptism.refresh_from_db()
+        self.assertEqual(baptism.status, SacramentStatus.SCHEDULED)
+        self.assertEqual(baptism.baptism_date, later.date)
+        self.assertIsNone(baptism.officiant_confirmed_at)  # the pastor accepts the new date again
+        self.assertEqual(baptism.history.first().action, "reschedule")
+        self.assertTrue(any("Rescheduled" in m.subject for m in mail.outbox))
+
+    def test_rescheduling_to_the_same_date_and_pastor_changes_nothing(self):
+        baptism = self._scheduled()
+        before = baptism.history.count()
+        self._review(baptism, action="schedule", available_slot=str(self.slot.id), officiant_id=str(self.officiant.id))
+        self.assertEqual(baptism.history.count(), before)
+
+    def test_a_scheduled_baptism_can_be_declined_and_the_pastor_is_told(self):
+        pastor_user = User.objects.create_user(username="baptism-pastor", password="pw")
+        Officiant.objects.filter(pk=self.officiant.pk).update(user=pastor_user)
+        baptism = self._scheduled()
+        self._review(baptism, action="reject", admin_comment="Not ready after all")
+        baptism.refresh_from_db()
+        self.assertEqual(baptism.status, SacramentStatus.REJECTED)
+        self.assertIsNone(baptism.baptism_date)
+        self.assertTrue(MemberNotification.objects.filter(user=pastor_user, message__contains="declined").exists())
+
+    def test_a_cancelled_baptism_can_be_approved_again(self):
+        baptism = self._baptism(status=SacramentStatus.CANCELLED, preparation_completed=True)
+        self._review(baptism, action="approve")
+        baptism.refresh_from_db()
+        self.assertEqual(baptism.status, SacramentStatus.APPROVED)
+
+    def test_a_completed_baptism_cannot_be_approved_again(self):
+        baptism = self._baptism(status=SacramentStatus.COMPLETED, preparation_completed=True)
+        self._review(baptism, action="approve")
+        baptism.refresh_from_db()
+        self.assertEqual(baptism.status, SacramentStatus.COMPLETED)
+
+
+class DedicationChangeOfMindTests(TestCase):
+    setUp = DedicationWorkflowTests.setUp
+    _child = DedicationWorkflowTests._child
+    _dedication = DedicationWorkflowTests._dedication
+
+    def _post(self, dedication, **data):
+        self.client.force_login(self.admin)
+        return self.client.post(reverse("admin_dedication_review", args=[dedication.id]), data, follow=True)
+
+    def test_a_scheduled_dedication_can_be_moved(self):
+        later = AvailableSlot.objects.create(activity_type=AvailableSlot.ACTIVITY_DEDICATION,
+                                             date=self.today + timedelta(days=28))
+        dedication = self._dedication(status=SacramentStatus.APPROVED)
+        self._post(dedication, action="schedule", available_slot=str(self.slot.id), officiant_id=str(self.officiant.id))
+        self._post(dedication, action="schedule", available_slot=str(later.id), officiant_id=str(self.officiant.id))
+        dedication.refresh_from_db()
+        self.assertEqual(dedication.status, SacramentStatus.SCHEDULED)
+        self.assertEqual(dedication.dedication_date, later.date)
+        self.assertEqual(dedication.history.first().action, "reschedule")
+        self.assertTrue(MemberNotification.objects.filter(user=self.member_user, message__contains="moved to").exists())
+
+    def test_an_approved_dedication_can_be_declined(self):
+        dedication = self._dedication(status=SacramentStatus.APPROVED)
+        self._post(dedication, action="reject", admin_comment="Parents asked to wait")
+        dedication.refresh_from_db()
+        self.assertEqual(dedication.status, SacramentStatus.REJECTED)
+
+    def test_a_cancelled_dedication_can_be_approved_again(self):
+        dedication = self._dedication(status=SacramentStatus.CANCELLED)
+        response = self._post(dedication)
+        self.assertContains(response, "Approve again")
+        self._post(dedication, action="approve")
+        dedication.refresh_from_db()
+        self.assertEqual(dedication.status, SacramentStatus.APPROVED)
+
+    def test_not_approved_again_when_the_child_has_another_dedication_open(self):
+        child = self._child()
+        old = self._dedication(child=child, status=SacramentStatus.CANCELLED)
+        self._dedication(child=child, status=SacramentStatus.PENDING)
+        response = self._post(old, action="approve")
+        old.refresh_from_db()
+        self.assertEqual(old.status, SacramentStatus.CANCELLED)
+        self.assertContains(response, "already has a dedication")
+
+
+class WeddingChangeOfMindTests(TestCase):
+    setUp = WeddingWorkflowTests.setUp
+    _slot = WeddingWorkflowTests._slot
+    _person = WeddingWorkflowTests._person
+    _wedding = WeddingWorkflowTests._wedding
+    _review = WeddingWorkflowTests._review
+
+    def _scheduled(self, **fields):
+        wedding = self._wedding(**fields)
+        self._review(wedding, action="schedule", available_slot=str(self.slot.id), officiant_id=str(self.officiant.id))
+        wedding.refresh_from_db()
+        self.assertEqual(wedding.status, SacramentStatus.SCHEDULED)
+        return wedding
+
+    def test_rescheduling_frees_the_old_slot(self):
+        wedding = self._scheduled()
+        later = self._slot(days=45, hour=14)
+        self._review(wedding, action="schedule", available_slot=str(later.id), officiant_id=str(self.officiant.id))
+        wedding.refresh_from_db()
+        self.slot.refresh_from_db()
+        self.assertEqual(wedding.wedding_date, later.date)
+        self.assertTrue(self.slot.is_available)
+        self.assertEqual(wedding.history.first().action, "reschedule")
+
+    def test_an_accepted_wedding_can_be_declined_and_approved_again(self):
+        wrequest = WeddingRequest.objects.create(submitter=self.groom, partner=self.bride, submitter_role="groom",
+                                                 status=SacramentStatus.APPROVED)
+        wedding = self._scheduled(wedding_request=wrequest)
+        self._review(wedding, action="reject", admin_comment="Requirements not met")
+        wedding.refresh_from_db()
+        wrequest.refresh_from_db()
+        self.slot.refresh_from_db()
+        self.assertEqual(wedding.status, SacramentStatus.REJECTED)
+        self.assertEqual(wrequest.status, SacramentStatus.REJECTED)
+        self.assertIsNone(wedding.wedding_date)
+        self.assertTrue(self.slot.is_available)
+
+        self._review(wedding, action="reopen")
+        wedding.refresh_from_db()
+        wrequest.refresh_from_db()
+        self.assertEqual(wedding.status, SacramentStatus.APPROVED)
+        self.assertEqual(wrequest.status, SacramentStatus.APPROVED)
+
+    def test_decline_needs_a_reason(self):
+        wedding = self._scheduled()
+        self._review(wedding, action="reject", admin_comment=" ")
+        wedding.refresh_from_db()
+        self.assertEqual(wedding.status, SacramentStatus.SCHEDULED)
+
+    def test_not_approved_again_when_a_partner_has_another_wedding_open(self):
+        wedding = self._wedding(status=SacramentStatus.CANCELLED)
+        self._wedding(bride=self._person("Other", "Female", date(1997, 1, 1)))
+        response = self._review(wedding, action="reopen")
+        wedding.refresh_from_db()
+        self.assertEqual(wedding.status, SacramentStatus.CANCELLED)
+        self.assertContains(response, "another wedding in progress")
+
+    def test_approving_a_cancelled_request_reopens_its_wedding(self):
+        wrequest = WeddingRequest.objects.create(submitter=self.groom, partner=self.bride, submitter_role="groom",
+                                                 status=SacramentStatus.CANCELLED)
+        wedding = self._wedding(wedding_request=wrequest, status=SacramentStatus.CANCELLED)
+        self.client.post(reverse("admin_wedding_request_review", args=[wrequest.id]), {"action": "approve"})
+        wedding.refresh_from_db()
+        wrequest.refresh_from_db()
+        self.assertEqual(wedding.status, SacramentStatus.APPROVED)
+        self.assertEqual(wrequest.status, SacramentStatus.APPROVED)
+        self.assertEqual(Wedding.objects.filter(groom=self.groom).count(), 1)
+
+
+class PastorUpcomingEventsTests(TestCase):
+    setUp = PastorPortalTests.setUp
+    _baptism = PastorPortalTests._baptism
+
+    def test_dashboard_lists_every_future_engagement(self):
+        far = timezone.localdate() + timedelta(days=120)
+        self._baptism("Faraway", status=SacramentStatus.SCHEDULED, baptism_date=far, officiant_obj=self.pastor)
+        self.client.force_login(self.pastor_user)
+        response = self.client.get(reverse("pastor_dashboard"))
+        self.assertContains(response, "Upcoming events")
+        self.assertNotContains(response, "Next 7 days")
+        self.assertContains(response, "Baptism of Faraway")
+
+
+class ReviewPagesInEveryStatusTests(TestCase):
+    """Each review page opens, whatever the status, and offers the quiet change-of-mind controls."""
+
+    setUp = WeddingWorkflowTests.setUp
+    _person = WeddingWorkflowTests._person
+    _slot = WeddingWorkflowTests._slot
+
+    def test_pages_open_in_every_status(self):
+        person = self._person("Page", "Female", date(1998, 1, 1))
+        baptism = Baptism.objects.create(person=person)
+        child = Person.objects.create(first_name="Tiny", last_name="Test", gender="Male", is_child_profile=True,
+                                      date_of_birth=timezone.localdate() - timedelta(days=100))
+        dedication = BabyDedication.objects.create(child=child, mother=self.bride, scripture_reference="Ps 23",
+                                                   scripture_text="The Lord is my shepherd.",
+                                                   single_parent_reason="Single mother")
+        wedding = Wedding.objects.create(groom=self.groom, bride=self.bride, status=SacramentStatus.APPROVED)
+        expected = {
+            SacramentStatus.APPROVED: "Decline request",
+            SacramentStatus.SCHEDULED: "Reschedule",
+            SacramentStatus.CANCELLED: "Approve again",
+            SacramentStatus.REJECTED: "Approve again",
+        }
+        pages = (
+            (baptism, "admin_baptism_review"), (dedication, "admin_dedication_review"), (wedding, "admin_wedding_review"),
+        )
+        for status in (SacramentStatus.PENDING, *expected, SacramentStatus.COMPLETED):
+            for record, url_name in pages:
+                if record is wedding and status == SacramentStatus.COMPLETED:
+                    continue
+                type(record).objects.filter(pk=record.pk).update(status=status)
+                response = self.client.get(reverse(url_name, args=[record.pk]))
+                self.assertEqual(response.status_code, 200, (url_name, status))
+                if status in expected:
+                    self.assertContains(response, expected[status], msg_prefix=f"{url_name} {status}")
+
+
+class CompletedCounsellingTests(TestCase):
+    """Finished counselling stays in the pastor's portal, marked completed, with every session readable."""
+
+    setUp = PastorPortalTests.setUp
+    _as_pastor = PastorPortalTests._as_pastor
+    _wedding = PastorPortalTests._wedding
+    _counselled_wedding = PastorPortalTests._counselled_wedding
+
+    def _held(self, wedding, officiant=None, notes="We talked about family life"):
+        return CounsellingSession.objects.create(
+            wedding=wedding, officiant=officiant or self.pastor, date=self.today - timedelta(days=3),
+            status=CounsellingSession.HELD, groom_attended=True, bride_attended=True, notes=notes)
+
+    def _list(self):
+        self._as_pastor()
+        return self.client.get(reverse("pastor_counselling"))
+
+    def test_signed_off_and_married_couples_are_listed_as_completed(self):
+        signed = self._counselled_wedding(counselling_completed=True)
+        self._held(signed)
+        page = self._list()
+        self.assertEqual([r["wedding"] for r in page.context["completed_rows"]], [signed])
+        self.assertEqual(page.context["rows"], [])
+        Wedding.objects.filter(pk=signed.pk).update(status=SacramentStatus.MARRIED)
+        page = self._list()
+        self.assertEqual(page.context["completed_rows"][0]["state"], "Completed · married")
+        self.assertContains(page, "View sessions")
+
+    def test_completed_couple_page_shows_every_session_read_only(self):
+        wedding = self._counselled_wedding(counselling_completed=True, status=SacramentStatus.MARRIED)
+        session = self._held(wedding, notes="NOTES-FROM-SESSION-ONE")
+        self._as_pastor()
+        page = self.client.get(reverse("pastor_counselling_couple", args=[wedding.id]))
+        self.assertContains(page, "counselling record is final")
+        self.assertNotContains(page, 'value="book"')
+        session_page = self.client.get(reverse("pastor_counselling_session", args=[session.id]))
+        self.assertContains(session_page, "NOTES-FROM-SESSION-ONE")
+
+    def test_a_pastor_who_handed_over_still_sees_only_their_own_sessions(self):
+        wedding = self._counselled_wedding(counselling_pastor=self.other)
+        mine = self._held(wedding, notes="MY-NOTES")
+        theirs = self._held(wedding, officiant=self.other, notes="THEIR-NOTES")
+        page = self._list()
+        self.assertTrue(page.context["completed_rows"][0]["state"].startswith("Handed over"))
+        couple_page = self.client.get(reverse("pastor_counselling_couple", args=[wedding.id]))
+        self.assertEqual(couple_page.status_code, 200)
+        self.assertEqual(list(couple_page.context["sessions"]), [mine])
+        self.assertEqual(self.client.get(reverse("pastor_counselling_session", args=[theirs.id])).status_code, 404)
+        self.client.post(reverse("pastor_counselling_couple", args=[wedding.id]), {"action": "sign_off"})
+        wedding.refresh_from_db()
+        self.assertFalse(wedding.counselling_completed)
+
+    def test_cancelled_wedding_without_sessions_is_not_listed(self):
+        self._counselled_wedding(status=SacramentStatus.CANCELLED)
+        self.assertEqual(self._list().context["completed_rows"], [])
+
+
+class DashboardTotalsTests(TestCase):
+    def test_dashboard_shows_total_baptisms_and_dedications(self):
+        admin = User.objects.create_user(username="dash-admin", password="pw", is_staff=True)
+        self.client.force_login(admin)
+        for i, status in enumerate((SacramentStatus.COMPLETED, SacramentStatus.COMPLETED, SacramentStatus.PENDING)):
+            person = Person.objects.create(first_name=f"P{i}", last_name="T", gender="Male", date_of_birth=date(1990, 1, 1))
+            Baptism.objects.create(person=person, status=status)
+        child = Person.objects.create(first_name="Kid", last_name="T", gender="Female", is_child_profile=True,
+                                      date_of_birth=timezone.localdate() - timedelta(days=100))
+        BabyDedication.objects.create(child=child, status=SacramentStatus.COMPLETED, single_parent_reason="x",
+                                      scripture_reference="Ps 1", scripture_text="Blessed")
+        response = self.client.get(reverse("admin_dashboard"))
+        self.assertEqual((response.context["total_baptisms"], response.context["all_baptism_requests"]), (2, 3))
+        self.assertEqual(response.context["total_dedications"], 1)
+        self.assertContains(response, "Total Baptisms")
+        self.assertContains(response, "Total Dedications")
+        listing = self.client.get(reverse("admin_dedication_list") + "?status=Pending")
+        self.assertContains(listing, "Showing <strong>pending</strong>")
+        self.assertNotContains(listing, "Kid T")
+
+
+class PeopleListDeleteTests(TestCase):
+    """Anyone on the People list can be deleted (after the usual review) from the list or their profile."""
+
+    def setUp(self):
+        self.admin = User.objects.create_user(username="people-admin", password="pw", is_staff=True)
+        self.client.force_login(self.admin)
+        self.visitor = Person.objects.create(first_name="Vera", last_name="Visitor", gender="Female", is_visitor=True)
+
+    def test_list_and_profile_offer_delete(self):
+        url = reverse("admin_delete_review", args=["person", self.visitor.id])
+        self.assertContains(self.client.get(reverse("admin_person_list")), url)
+        self.assertContains(self.client.get(reverse("admin_person_detail", args=[self.visitor.id])), url)
+
+    def test_a_visitor_can_be_deleted_and_kept_in_deleted_records(self):
+        url = reverse("admin_delete_review", args=["person", self.visitor.id])
+        self.assertEqual(self.client.get(url).status_code, 200)
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(url, {"action": "delete", "reason": "Entered twice by mistake"})
+        self.assertRedirects(response, reverse("admin_person_list"), fetch_redirect_response=False)
+        self.assertFalse(Person.objects.filter(id=self.visitor.id).exists())
+        self.assertTrue(DeletedRecord.objects.filter(record_label__contains="Vera Visitor").exists())
+
+    def test_a_person_named_on_a_baptism_is_blocked_for_staff(self):
+        Baptism.objects.create(person=self.visitor)
+        url = reverse("admin_delete_review", args=["person", self.visitor.id])
+        self.client.post(url, {"action": "delete", "reason": "Test"})
+        self.assertTrue(Person.objects.filter(id=self.visitor.id).exists())
+
+
+class OfficiantProfileTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_user(username="off-admin", password="pw", is_staff=True)
+        self.client.force_login(self.admin)
+        pastor_user = User.objects.create_user(username="pgd", password="pw", email="pgd@example.com")
+        self.officiant = Officiant.objects.create(name="Jean Mugisha", title="Rev.", phone="+250788000111", user=pastor_user)
+
+    def test_list_links_to_the_profile_and_offers_delete(self):
+        page = self.client.get(reverse("admin_officiant_list"))
+        self.assertContains(page, reverse("admin_officiant_detail", args=[self.officiant.id]))
+        self.assertContains(page, reverse("admin_delete_review", args=["officiant", self.officiant.id]))
+
+    def test_profile_shows_details_upcoming_work_and_delete(self):
+        person = Person.objects.create(first_name="Ana", last_name="Candidate", gender="Female", date_of_birth=date(1998, 1, 1))
+        Baptism.objects.create(person=person, status=SacramentStatus.SCHEDULED, officiant_obj=self.officiant,
+                               baptism_date=timezone.localdate() + timedelta(days=200))
+        Baptism.objects.create(person=Person.objects.create(first_name="Ben", last_name="Done", gender="Male"),
+                               status=SacramentStatus.COMPLETED, officiant_obj=self.officiant)
+        page = self.client.get(reverse("admin_officiant_detail", args=[self.officiant.id]))
+        self.assertContains(page, "Rev. Jean Mugisha")
+        self.assertContains(page, "pgd@example.com")
+        self.assertContains(page, "Baptism of Ana Candidate")
+        self.assertEqual(page.context["officiated"]["Baptisms"], 1)
+        self.assertContains(page, reverse("admin_delete_review", args=["officiant", self.officiant.id]))
+
+    def test_members_cannot_open_an_officiant_profile(self):
+        member = User.objects.create_user(username="plain", password="pw")
+        self.client.force_login(member)
+        self.assertNotEqual(self.client.get(reverse("admin_officiant_detail", args=[self.officiant.id])).status_code, 200)
+
+
+class ManyCandidatesOnOneServiceDayTests(TestCase):
+    """A baptism (or dedication) day with a set time hosts many people with the same pastor."""
+
+    def setUp(self):
+        from datetime import time as dtime
+
+        self.admin = User.objects.create_user(username="many-admin", password="pw", is_staff=True)
+        self.client.force_login(self.admin)
+        self.officiant = Officiant.objects.create(name="Samuel Pastor", title="Pastor")
+        day = timezone.localdate() + timedelta(days=10)
+        self.slot = AvailableSlot.objects.create(activity_type=AvailableSlot.ACTIVITY_BAPTISM, date=day, time=dtime(10, 0))
+
+    def _baptism(self, first):
+        person = Person.objects.create(first_name=first, last_name="Candidate", gender="Female", date_of_birth=date(1998, 1, 1))
+        return Baptism.objects.create(person=person, status=SacramentStatus.APPROVED, preparation_completed=True)
+
+    def _schedule(self, baptism, slot):
+        self.client.post(reverse("admin_baptism_review", args=[baptism.id]),
+                         {"action": "schedule", "available_slot": str(slot.id), "officiant_id": str(self.officiant.id)})
+        baptism.refresh_from_db()
+        return baptism
+
+    def test_same_pastor_baptises_several_people_at_the_same_service(self):
+        for name in ("Ana", "Ben", "Cleo"):
+            self.assertEqual(self._schedule(self._baptism(name), self.slot).status, SacramentStatus.SCHEDULED, name)
+        self.assertEqual(Baptism.objects.filter(available_slot=self.slot, officiant_obj=self.officiant).count(), 3)
+
+    def test_a_different_service_at_the_same_time_still_clashes(self):
+        self._schedule(self._baptism("Ana"), self.slot)
+        slot = AvailableSlot.objects.create(activity_type=AvailableSlot.ACTIVITY_DEDICATION, date=self.slot.date,
+                                            time=self.slot.time)
+        child = Person.objects.create(first_name="Kid", last_name="Two", gender="Male", is_child_profile=True,
+                                      date_of_birth=timezone.localdate() - timedelta(days=200))
+        mother = Person.objects.create(first_name="Mama", last_name="Two", gender="Female", date_of_birth=date(1990, 1, 1))
+        ded = BabyDedication.objects.create(child=child, mother=mother, single_parent_reason="Single mother",
+                                            scripture_reference="Ps 1", scripture_text="Blessed",
+                                            status=SacramentStatus.APPROVED)
+        self.client.post(reverse("admin_dedication_review", args=[ded.id]),
+                         {"action": "schedule", "available_slot": str(slot.id), "officiant_id": str(self.officiant.id)})
+        ded.refresh_from_db()
+        self.assertEqual(ded.status, SacramentStatus.APPROVED)  # same pastor, same time, different service
+
+    def test_dedications_share_a_timed_day_too(self):
+        from datetime import time as dtime
+
+        slot = AvailableSlot.objects.create(activity_type=AvailableSlot.ACTIVITY_DEDICATION,
+                                            date=timezone.localdate() + timedelta(days=12), time=dtime(11, 0))
+        mother = Person.objects.create(first_name="Mama", last_name="One", gender="Female", date_of_birth=date(1990, 1, 1))
+        for i in range(2):
+            child = Person.objects.create(first_name=f"Kid{i}", last_name="One", gender="Male", is_child_profile=True,
+                                          date_of_birth=timezone.localdate() - timedelta(days=200))
+            ded = BabyDedication.objects.create(child=child, mother=mother, single_parent_reason="Single mother",
+                                                scripture_reference="Ps 1", scripture_text="Blessed",
+                                                status=SacramentStatus.APPROVED)
+            self.client.post(reverse("admin_dedication_review", args=[ded.id]),
+                             {"action": "schedule", "available_slot": str(slot.id), "officiant_id": str(self.officiant.id)})
+            ded.refresh_from_db()
+            self.assertEqual(ded.status, SacramentStatus.SCHEDULED)

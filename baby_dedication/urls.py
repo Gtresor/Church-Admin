@@ -15,14 +15,13 @@ Including another URLconf
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
 from django.contrib import admin
-from django.conf import settings
-from django.conf.urls.static import static
-from django.urls import include, path
+from django.urls import include, path, re_path
+
+from base.views_files import protected_media
 
 urlpatterns = [
     path('admin/', admin.site.urls),
+    # Uploaded files are checked before they are sent (see base/views_files.py), in development too.
+    re_path(r'^media/(?P<path>.+)$', protected_media, name='protected_media'),
     path('', include('base.urls')),
 ]
-
-if settings.DEBUG:
-    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

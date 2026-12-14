@@ -69,7 +69,7 @@
           <span style="font-weight:700;color:#2d3748;">Contact Information</span>
           <button type="button" class="pg-btn-outline pg-btn-sm" data-bs-toggle="modal" data-bs-target="#editContactModal">Edit</button>
         </div>
-        <div class="pg-label">Phone</div><div class="pg-value mb-2">{% if member_person %}{{ member_person.phone|default:'-' }}{% else %}-{% endif %}</div>
+        <div class="pg-label">Phone</div><div class="pg-value mb-2">{% if member_person %}{{ member_person.phone|phone|default:'-' }}{% else %}-{% endif %}</div>
         <div class="pg-label">Address</div><div class="pg-value">{% if member_person %}{{ member_person.address|default:'-' }}{% else %}-{% endif %}</div>
       </div>
     </div>
@@ -190,7 +190,7 @@
           <input type="hidden" name="action" value="contact">
           <div class="row g-3">
             <div class="col-md-6"><label class="pg-label">Email</label><input type="email" name="email" class="pg-input" value="{% if member_person %}{{ member_person.email|default:'' }}{% else %}{{ target_user.email|default:'' }}{% endif %}" data-contact-owner="user:{{ target_user.id }}"></div>
-            <div class="col-md-6"><label class="pg-label">Phone</label><input type="text" name="phone" class="pg-input" value="{% if member_person %}{{ member_person.phone|default:'' }}{% endif %}" {% if not member_person %}disabled{% endif %} data-contact-owner="user:{{ target_user.id }}"></div>
+            <div class="col-md-6"><label class="pg-label">Phone</label><input type="text" name="phone" class="pg-input" value="{% if member_person %}{{ member_person.phone|phone|default:'' }}{% endif %}" {% if not member_person %}disabled{% endif %} data-contact-owner="user:{{ target_user.id }}"></div>
             <div class="col-12">
               <label class="pg-label">Address</label>
               <textarea name="address" class="pg-input" rows="3" style="height:auto;" {% if not member_person %}disabled{% endif %}>{% if member_person %}{{ member_person.address|default:'' }}{% endif %}</textarea>

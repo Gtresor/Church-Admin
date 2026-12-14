@@ -19,6 +19,10 @@
 <p style="font-size:14px;color:#4a5568;line-height:1.6;margin:0 0 20px 0;">
   Great news — your baptism has been <strong style="color:#276749;">scheduled</strong>!
 </p>
+{% elif status_label == "rescheduled" %}
+<p style="font-size:14px;color:#4a5568;line-height:1.6;margin:0 0 20px 0;">
+  Your baptism has been <strong style="color:#276749;">moved to a new date</strong>. The new details are below.
+</p>
 {% elif status_label == "completed" %}
 <p style="font-size:14px;color:#4a5568;line-height:1.6;margin:0 0 20px 0;">
   Your baptism has been marked as <strong>completed</strong>. Your certificate will be made available shortly.
@@ -29,7 +33,7 @@
 </p>
 {% endif %}
 
-{% if baptism.available_slot and status_label == "scheduled" %}
+{% if baptism.available_slot and status_label == "scheduled" or baptism.available_slot and status_label == "rescheduled" %}
 <div style="background:#f0fff4;border-left:4px solid #38a169;border-radius:6px;padding:16px 20px;margin:0 0 24px 0;">
   <table style="font-size:13px;color:#276749;" cellpadding="0" cellspacing="0">
     <tr><td style="padding:3px 0;width:80px;font-weight:600;">Date</td><td>{{ baptism.available_slot.date|date:"l, d F Y" }}</td></tr>

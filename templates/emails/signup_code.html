@@ -1,0 +1,19 @@
+{% extends "emails/_base.html" %}
+{% block body %}
+<p style="font-size:15px;margin:0 0 8px 0;">Dear {{ name }},</p>
+<p style="font-size:14px;color:#4a5568;line-height:1.6;margin:0 0 24px 0;">
+  Someone is creating a member account for you on the New Life Bible Church portal.
+  Enter this code on the sign-up page to confirm it is you:
+</p>
+<div style="text-align:center;margin:0 0 24px 0;">
+  <span style="display:inline-block;font-family:monospace;font-size:30px;font-weight:700;letter-spacing:8px;color:#1a202c;
+               background:#f8faff;border:1px solid #e2e8f0;border-radius:8px;padding:14px 28px;">{{ code }}</span>
+</div>
+<p style="font-size:13px;color:#718096;line-height:1.6;margin:0 0 12px 0;">
+  The code works for {{ minutes }} minutes. Never share it: church staff will never ask you for it.
+</p>
+<p style="font-size:13px;color:#718096;line-height:1.6;margin:0;">
+  If you did not ask for this, you can ignore this email; no account is created without the code.
+  If it keeps happening, please tell the church office.
+</p>
+{% endblock %}

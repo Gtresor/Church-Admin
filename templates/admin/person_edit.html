@@ -29,7 +29,7 @@
       </div>
       <div class="col-md-4"><label class="pg-label">Date of Birth</label><input type="date" name="date_of_birth" class="pg-input" value="{{ person.date_of_birth|date:'Y-m-d' }}" required></div>
       <div class="col-md-4"><label class="pg-label">Email</label><input type="email" name="email" class="pg-input" value="{{ person.email }}" data-contact-owner="person:{{ person.id }}"></div>
-      <div class="col-md-4"><label class="pg-label">Phone</label><input name="phone" class="pg-input" value="{{ person.phone }}" data-contact-owner="person:{{ person.id }}"></div>
+      <div class="col-md-4"><label class="pg-label">Phone</label><input name="phone" class="pg-input" value="{{ person.phone|phone }}" data-contact-owner="person:{{ person.id }}"></div>
       <div class="col-12"><label class="pg-label">Address</label><input name="address" class="pg-input" value="{{ person.address }}"></div>
     </div>
     <div class="d-flex gap-2 mt-4">

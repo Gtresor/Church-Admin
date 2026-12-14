@@ -33,7 +33,7 @@
   <div class="nf-card mb-3" style="border-left:4px solid #667eea;">
     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
       <div>
-        <h4 class="mb-0" style="color:#1a202c;font-weight:700;">Activity Log</h4>
+        <h4 class="mb-0" style="color:#1a202c;font-weight:700;">{% if active_view == 'activity' %}Activity Log{% else %}Notifications{% endif %}</h4>
         <div style="height:4px;background:linear-gradient(135deg,#667eea,#764ba2);border-radius:2px;width:80px;margin-top:0.3rem;"></div>
       </div>
       <div class="d-flex align-items-center gap-2">
@@ -54,12 +54,20 @@
     </div>
   </div>
 
-  <!-- Category filter tabs -->
+  <!-- What you are told about, or the whole history -->
   <div class="nf-card mb-3">
+    <div class="d-flex flex-wrap gap-2 mb-2">
+      <a href="?view=notifications" class="nf-tab {% if active_view != 'activity' %}active{% endif %}">Notifications{% if unread_total %} ({{ unread_total }}){% endif %}</a>
+      <a href="?view=activity" class="nf-tab {% if active_view == 'activity' %}active{% endif %}">All activity</a>
+    </div>
+    <p style="font-size:0.8rem;color:#718096;margin:0 0 0.6rem;">
+      {% if active_view == 'activity' %}Everything done in the system{% if not user.is_superuser %} by the church office, members and pastors{% endif %}, including your own actions.
+      {% else %}What members and pastors did, and records deleted or certificates revoked by other staff{% if user.is_superuser %}, plus backups and staff-account changes{% endif %}. Your own actions are not listed here.{% endif %}
+    </p>
     <div class="d-flex flex-wrap gap-2">
-      <a href="?cat=all" class="nf-tab {% if active_cat == 'all' %}active{% endif %}">All</a>
+      <a href="?view={{ active_view }}&cat=all" class="nf-tab {% if active_cat == 'all' %}active{% endif %}">All</a>
       {% for cat_val, cat_label in categories %}
-      <a href="?cat={{ cat_val }}" class="nf-tab {% if active_cat == cat_val %}active{% endif %}">{{ cat_label }}</a>
+      <a href="?view={{ active_view }}&cat={{ cat_val }}" class="nf-tab {% if active_cat == cat_val %}active{% endif %}">{{ cat_label }}</a>
       {% endfor %}
     </div>
   </div>
@@ -68,7 +76,7 @@
   <div class="nf-card">
     {% if page_obj.object_list %}
     {% for n in page_obj %}
-    <div class="nf-row {% if not n.is_read %}unread{% endif %}">
+    <div class="nf-row {% if active_view != 'activity' and not n.is_read %}unread{% endif %}">
       <!-- Category icon -->
       <div class="nf-icon nf-icon-{{ n.category }}">
         {% if n.category == "auth" %}
@@ -97,7 +105,7 @@
         </p>
       </div>
       <!-- Unread indicator -->
-      {% if not n.is_read %}<div class="nf-unread-dot"></div>{% endif %}
+      {% if active_view != 'activity' and not n.is_read %}<div class="nf-unread-dot"></div>{% endif %}
     </div>
     {% endfor %}
 
@@ -107,10 +115,10 @@
       <small style="color:#718096;">Showing {{ page_obj.start_index }}–{{ page_obj.end_index }} of {{ page_obj.paginator.count }}</small>
       <div class="d-flex gap-1">
         {% if page_obj.has_previous %}
-          <a href="?page={{ page_obj.previous_page_number }}&cat={{ active_cat }}" class="pg-btn-outline">Prev</a>
+          <a href="?page={{ page_obj.previous_page_number }}&view={{ active_view }}&cat={{ active_cat }}" class="pg-btn-outline">Prev</a>
         {% endif %}
         {% if page_obj.has_next %}
-          <a href="?page={{ page_obj.next_page_number }}&cat={{ active_cat }}" class="pg-btn-outline">Next</a>
+          <a href="?page={{ page_obj.next_page_number }}&view={{ active_view }}&cat={{ active_cat }}" class="pg-btn-outline">Next</a>
         {% endif %}
       </div>
     </div>
@@ -121,7 +129,7 @@
       <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#cbd5e0" stroke-width="1.5" class="mb-3 d-block mx-auto">
         <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>
       </svg>
-      <p class="mb-0">No activity logged yet{% if active_cat != 'all' %} in this category{% endif %}.</p>
+      <p class="mb-0">{% if active_view == 'activity' %}No activity logged yet{% else %}No notifications{% endif %}{% if active_cat != 'all' %} in this category{% endif %}.</p>
     </div>
     {% endif %}
   </div>

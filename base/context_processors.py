@@ -7,10 +7,11 @@ def notifications(request):
         return {}
 
     if request.user.is_staff:
-        unread_count = ActivityLog.objects.filter(is_read=False).count()
-        recent = list(ActivityLog.objects.select_related("actor").filter(is_read=False).order_by("-created_at")[:5])
+        mine = ActivityLog.notifications_for(request.user).select_related("actor")
+        unread_count = mine.filter(is_read=False).count()
+        recent = list(mine.filter(is_read=False).order_by("-created_at")[:5])
         if not recent:
-            recent = list(ActivityLog.objects.select_related("actor").order_by("-created_at")[:5])
+            recent = list(mine.order_by("-created_at")[:5])
         return {
             "notif_unread_count": unread_count,
             "notif_recent": recent,

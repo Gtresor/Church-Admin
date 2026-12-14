@@ -45,7 +45,7 @@
       <tbody>
       {% for officiant in page_obj %}
         <tr>
-          <td style="font-weight:600;">{{ officiant.name }}</td>
+          <td style="font-weight:600;"><a href="{% url 'admin_officiant_detail' officiant.id %}" style="color:#4c51bf;text-decoration:none;" title="Open profile">{{ officiant.name }}</a></td>
           <td>{{ officiant.title|default:'-' }}</td>
           <td>
             {% if officiant.signature_image %}
@@ -66,8 +66,9 @@
           <td style="font-size:0.85rem;">{% if officiant.next_away %}{{ officiant.next_away.start_date|date:"d M" }}–{{ officiant.next_away.end_date|date:"d M" }}{% else %}-{% endif %}</td>
           <td>
             <div class="d-flex gap-2">
+              <a href="{% url 'admin_officiant_detail' officiant.id %}" class="pg-btn-outline pg-btn-sm">View</a>
               <a href="{% url 'admin_officiant_edit' officiant.id %}" class="pg-btn-outline pg-btn-sm">Edit</a>
-              <a href="{% url 'admin_delete_review' 'officiant' officiant.id %}" class="pg-btn-danger pg-btn-sm">Delete&hellip;</a>
+              <a href="{% url 'admin_delete_review' 'officiant' officiant.id %}" class="pg-btn-outline pg-btn-sm" style="color:#c53030;" title="Check what would be removed, then delete">Delete&hellip;</a>
             </div>
           </td>
         </tr>

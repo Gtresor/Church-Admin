@@ -4,7 +4,7 @@ away, accepts or declines assignments and runs pre-marital counselling.
 Approving, scheduling, completing and certificates stay with church staff.
 """
 import calendar
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from django.contrib import messages
 from django.contrib.auth import update_session_auth_hash
@@ -88,15 +88,16 @@ def _reply_alerts(officiant, today):
 def pastor_dashboard(request):
 	officiant = request.officiant
 	today = timezone.localdate()
-	week = assignments_for(officiant, today, today + timedelta(days=7))
-	month = assignments_for(officiant, today, today + timedelta(days=30))
+	ahead = assignments_for(officiant, today)  # everything from today on, however far ahead
+	month_end = today + timedelta(days=30)
 	counts = {}
-	for item in month:
-		counts[item.kind_label] = counts.get(item.kind_label, 0) + 1
+	for item in ahead:
+		if item.date <= month_end:
+			counts[item.kind_label] = counts.get(item.kind_label, 0) + 1
 	return render(request, "pastor/dashboard.html", {
 		"officiant": officiant,
-		"today_items": [i for i in week if i.date == today],
-		"week_items": [i for i in week if i.date != today],
+		"today_items": [i for i in ahead if i.date == today],
+		"upcoming_items": [i for i in ahead if i.date > today],
 		"month_counts": counts,
 		"alerts": _reply_alerts(officiant, today) + _counselling_alerts(officiant, today),
 		"to_confirm": [
@@ -314,23 +315,48 @@ def pastor_availability_delete(request, period_id):
 @login_required
 @pastor_required
 def pastor_counselling(request):
+	"""Couples the pastor is counselling, and below them every couple whose counselling is finished."""
 	officiant = request.officiant
+	today = timezone.localdate()
 	weddings = (
-		Wedding.objects.filter(counselling_pastor=officiant, status__in=OPEN_WEDDING)
-		.select_related("groom", "bride").order_by("wedding_date")
+		Wedding.objects.filter(Q(counselling_pastor=officiant) | Q(counselling_sessions__officiant=officiant))
+		.distinct().select_related("groom", "bride", "counselling_pastor").prefetch_related("counselling_sessions")
 	)
-	rows = []
+	active, completed = [], []
 	for w in weddings:
 		sessions = list(w.counselling_sessions.all())
-		rows.append({
+		mine = w.counselling_pastor_id == officiant.id
+		is_open = w.status in OPEN_WEDDING
+		if not is_open and not sessions and not w.counselling_completed:
+			continue  # closed before any counselling took place: nothing to look back on
+		held = [s for s in sessions if s.status == CounsellingSession.HELD]
+		row = {
 			"wedding": w,
-			"held": sum(1 for s in sessions if s.status == CounsellingSession.HELD),
-			"next": next((s for s in sessions if s.status == CounsellingSession.SCHEDULED
-						  and s.date >= timezone.localdate()), None),
-		})
-	for row in rows:
-		row["couple"] = _couple_details(row["wedding"])
-	return render(request, "pastor/counselling.html", {"officiant": officiant, "rows": rows})
+			"held": len(held),
+			"total": sum(1 for s in sessions if s.status != CounsellingSession.CANCELLED),
+			"last": max((s.date for s in held), default=None),
+			"next": next((s for s in sessions if s.status == CounsellingSession.SCHEDULED and s.date >= today), None),
+			"couple": _couple_details(w),
+		}
+		if is_open and mine and not w.counselling_completed:
+			active.append(row)
+			continue
+		if not mine:
+			row["state"] = f"Handed over to {w.counselling_pastor}" if w.counselling_pastor_id else "Handed over"
+		elif w.status == SacramentStatus.MARRIED:
+			row["state"] = "Completed · married"
+		elif w.status in (SacramentStatus.CANCELLED, SacramentStatus.REJECTED):
+			row["state"] = "Closed · wedding " + ("cancelled" if w.status == SacramentStatus.CANCELLED else "declined")
+		else:
+			row["state"] = "Completed · wedding to come"
+		row["done"] = w.counselling_completed
+		completed.append(row)
+	far = date.max
+	active.sort(key=lambda r: r["wedding"].wedding_date or far)
+	completed.sort(key=lambda r: r["last"] or r["wedding"].wedding_date or date.min, reverse=True)
+	return render(request, "pastor/counselling.html", {
+		"officiant": officiant, "rows": active, "completed_rows": completed,
+	})
 
 
 def _couple_details(wedding):
@@ -348,10 +374,22 @@ def _couple_details(wedding):
 
 
 def _my_counselling_wedding(officiant, wedding_id):
-	wedding = get_object_or_404(Wedding.objects.select_related("groom", "bride"), id=wedding_id)
-	if wedding.counselling_pastor_id != officiant.id:
+	"""A couple this pastor counsels now, or counselled before (then only to look back at the sessions)."""
+	wedding = get_object_or_404(Wedding.objects.select_related("groom", "bride", "counselling_pastor"), id=wedding_id)
+	if wedding.counselling_pastor_id != officiant.id and not wedding.counselling_sessions.filter(officiant=officiant).exists():
 		raise Http404
 	return wedding
+
+
+def _counselling_read_only(officiant, wedding):
+	"""Why this counselling record can no longer be changed by this pastor, or None if it can."""
+	if wedding.counselling_pastor_id != officiant.id:
+		return f"{wedding.counselling_pastor or 'Another pastor'} now counsels this couple. You can still read the sessions you held."
+	if wedding.status == SacramentStatus.MARRIED:
+		return "The marriage has been recorded, so this counselling record is final. You can still read every session."
+	if wedding.status not in OPEN_WEDDING:
+		return f"The wedding was {'cancelled' if wedding.status == SacramentStatus.CANCELLED else 'declined'}, so this counselling record is final."
+	return None
 
 
 def _session_message(session, verb):
@@ -373,7 +411,8 @@ def pastor_counselling_couple(request, wedding_id):
 	officiant = request.officiant
 	wedding = _my_counselling_wedding(officiant, wedding_id)
 	here = redirect("pastor_counselling_couple", wedding_id=wedding.id)
-	is_open = wedding.status in OPEN_WEDDING
+	read_only = _counselling_read_only(officiant, wedding)
+	is_open = read_only is None
 
 	if request.method == "POST":
 		action = request.POST.get("action", "")
@@ -381,8 +420,8 @@ def pastor_counselling_couple(request, wedding_id):
 		if request.POST.get("session_id"):
 			session = get_object_or_404(CounsellingSession, id=request.POST["session_id"], wedding=wedding)
 		if not is_open:
-			# Once the wedding is married or cancelled, its counselling record is final.
-			messages.error(request, "This wedding is no longer open, so its counselling record cannot be changed.")
+			# Once the wedding is married or cancelled (or handed to another pastor), the record is final.
+			messages.error(request, read_only)
 			return here
 
 		if action in ("book", "reschedule"):
@@ -465,6 +504,7 @@ def pastor_counselling_couple(request, wedding_id):
 			log(request.user, "update", ActivityLog.CAT_WEDDING, f"{officiant} signed off counselling for {wedding.groom} & {wedding.bride}.")
 			for person in (wedding.groom, wedding.bride):
 				notify_member(person, MemberNotification.CAT_WEDDING, "Your pre-marital counselling is complete.")
+			notifications.send_counselling_complete(wedding)
 			messages.success(request, "Counselling signed off. The church can now record the marriage once the other steps are done.")
 			return here
 
@@ -483,11 +523,14 @@ def pastor_counselling_couple(request, wedding_id):
 		return here
 
 	sessions = wedding.counselling_sessions.select_related("officiant")
+	if wedding.counselling_pastor_id != officiant.id:
+		sessions = sessions.filter(officiant=officiant)  # handed over: only the sessions this pastor held
 	return render(request, "pastor/counselling_couple.html", {
 		"officiant": officiant,
 		"wedding": wedding,
 		"sessions": sessions,
 		"is_open": is_open,
+		"read_only": read_only,
 		"today": timezone.localdate(),
 		"can_sign_off": sessions.filter(status=CounsellingSession.HELD, groom_attended=True, bride_attended=True).exists(),
 		"couple": _couple_details(wedding),
@@ -501,9 +544,12 @@ def pastor_counselling_session(request, session_id):
 	officiant = request.officiant
 	session = get_object_or_404(CounsellingSession.objects.select_related("wedding"), id=session_id)
 	wedding = _my_counselling_wedding(officiant, session.wedding_id)
+	if wedding.counselling_pastor_id != officiant.id and session.officiant_id != officiant.id:
+		raise Http404  # a pastor who handed the couple over sees only the sessions they held
 	here = redirect("pastor_counselling_session", session_id=session.id)
 	today = timezone.localdate()
-	is_open = wedding.status in OPEN_WEDDING
+	read_only = _counselling_read_only(officiant, wedding)
+	is_open = read_only is None
 	# Like a class: the session is live once the pastor opens it, whatever time it was booked for.
 	can_work = is_open and session.status != CounsellingSession.CANCELLED and (
 		session.started_at is not None or session.status != CounsellingSession.SCHEDULED
@@ -512,7 +558,7 @@ def pastor_counselling_session(request, session_id):
 	if request.method == "POST":
 		action = request.POST.get("action", "")
 		if not is_open:
-			messages.error(request, "This wedding is no longer open, so its counselling record cannot be changed.")
+			messages.error(request, read_only)
 			return here
 		if session.status == CounsellingSession.CANCELLED:
 			messages.error(request, "This session was cancelled.")
@@ -564,6 +610,8 @@ def pastor_counselling_session(request, session_id):
 	earlier = wedding.counselling_sessions.exclude(id=session.id).filter(
 		status__in=[CounsellingSession.HELD, CounsellingSession.MISSED], date__lte=session.date,
 	).order_by("-date", "-time")
+	if wedding.counselling_pastor_id != officiant.id:
+		earlier = earlier.filter(officiant=officiant)
 	return render(request, "pastor/counselling_session.html", {
 		"officiant": officiant,
 		"wedding": wedding,
@@ -571,6 +619,7 @@ def pastor_counselling_session(request, session_id):
 		"earlier": earlier,
 		"couple": _couple_details(wedding),
 		"is_open": is_open,
+		"read_only": read_only,
 		"can_work": can_work,
 	})
 

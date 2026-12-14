@@ -30,10 +30,14 @@
     }
     return input._contactNote;
   }
-  function show(input, message) {
+  function show(input, message, hint) {
+    // message: a problem (red, blocks saving); hint: how a phone number will be saved (grey).
     var div = note(input);
-    div.textContent = message || "";
-    div.style.display = message ? "block" : "none";
+    div.textContent = message || hint || "";
+    div.style.display = (message || hint) ? "block" : "none";
+    div.style.color = message ? "#dc2626" : "#64748b";
+    div.style.fontWeight = message ? "600" : "500";
+    div.dataset.problem = message ? "1" : "";
     input.style.borderColor = message ? "#dc2626" : "";
     input.setAttribute("aria-invalid", message ? "true" : "false");
   }
@@ -74,14 +78,16 @@
     if (!value) { show(input, ""); return; }
     var clash = siblingClash(input);
     if (clash) { show(input, clash); return; }
-    if (kind === "phone" && phoneKey(value).length < 6) { show(input, ""); return; }
+    if (kind === "phone" && phoneKey(value).length < 4) { show(input, ""); return; }
     if (kind === "email" && value.indexOf("@") < 1) { show(input, ""); return; }
     var params = new URLSearchParams();
     params.set(kind, value);
     params.set("owner", owner(input));
     fetch(URL + "?" + params.toString(), {credentials: "same-origin", headers: {"X-Requested-With": "XMLHttpRequest"}})
       .then(function (r) { return r.ok ? r.json() : {}; })
-      .then(function (data) { if (input._contactSeq === seq) show(input, data[kind] || ""); })
+      .then(function (data) {
+        if (input._contactSeq === seq) show(input, data[kind] || "", kind === "phone" ? data.phone_saved_as : "");
+      })
       .catch(function () {});
   }
 
@@ -89,6 +95,7 @@
     if (input._contactWired || SKIP.test(input.name) || input.type === "hidden") return;
     if (input.closest('[data-contact-check="off"]')) return;
     input._contactWired = true;
+    if (kindOf(input) === "phone" && !input.placeholder) input.placeholder = "0788 123 456, or +country code for a foreign number";
     var timer;
     input.addEventListener("input", function () { clearTimeout(timer); timer = setTimeout(function () { check(input); }, 400); });
     input.addEventListener("blur", function () { clearTimeout(timer); check(input); });
@@ -97,7 +104,7 @@
       input.form._contactWired = true;
       input.form.addEventListener("submit", function (event) {
         var bad = Array.prototype.filter.call(input.form.querySelectorAll(SELECTOR), function (el) {
-          return el._contactNote && el._contactNote.style.display === "block" && visible(el) && !el.disabled;
+          return el._contactNote && el._contactNote.dataset.problem === "1" && visible(el) && !el.disabled;
         });
         if (bad.length) {
           event.preventDefault();

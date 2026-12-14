@@ -362,7 +362,7 @@
                 </button>
                 <ul class="dropdown-menu dropdown-menu-end">
                   <li><a class="dropdown-item" href="{% url 'admin_wedding_review' item.id %}">Manage</a></li>
-                  {% if item.status != 'Cancelled' %}<li><a class="dropdown-item" href="{% url 'admin_wedding_edit' item.id %}">Edit</a></li>{% endif %}
+                  {% if item.status != 'Cancelled' and item.status != 'Rejected' %}<li><a class="dropdown-item" href="{% url 'admin_wedding_edit' item.id %}">Edit</a></li>{% endif %}
                   <li><hr class="dropdown-divider"></li>
                   <li>
                     <a class="dropdown-item text-danger" href="{% url 'admin_delete_review' 'wedding' item.id %}">Delete&hellip;</a>

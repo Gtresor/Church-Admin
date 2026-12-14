@@ -61,7 +61,7 @@
           <div class="col-md-6"><div class="pr-field-group"><span class="pr-label">Last Name</span><span class="pr-value">{{ person.last_name|default:'Not set' }}</span></div></div>
           <div class="col-md-6"><div class="pr-field-group"><span class="pr-label">Gender</span><span class="pr-value">{{ person.gender|default:'Not set' }}</span></div></div>
           <div class="col-md-6"><div class="pr-field-group"><span class="pr-label">Date of Birth</span><span class="pr-value">{{ person.date_of_birth|default:'Not set' }}</span></div></div>
-          <div class="col-md-6"><div class="pr-field-group"><span class="pr-label">Phone</span><span class="pr-value">{{ person.phone|default:'Not set' }}</span></div></div>
+          <div class="col-md-6"><div class="pr-field-group"><span class="pr-label">Phone</span><span class="pr-value">{{ person.phone|phone|default:'Not set' }}</span></div></div>
           <div class="col-md-6"><div class="pr-field-group"><span class="pr-label">Account Status</span><span class="pr-value" style="display:inline-flex;align-items:center;gap:0.4rem;">{% if user.is_active %}Active <span style="display:inline-flex;align-items:center;gap:0.25rem;background:#d1fae5;color:#065f46;padding:0.15rem 0.5rem;border-radius:999px;font-size:0.75rem;font-weight:600;"><svg class="pr-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>Verified</span>{% else %}Inactive{% endif %}</span></div></div>
         </div>
       </div>
@@ -80,7 +80,13 @@
       {% csrf_token %}
       <input type="hidden" name="action" value="password">
       <div class="row g-3">
-        <div class="col-md-6">
+        <div class="col-md-4">
+          <label class="pr-label">Current Password</label>
+          <div class="pr-input-group">
+            <input type="password" name="current_password" class="pr-input" autocomplete="current-password" required>
+          </div>
+        </div>
+        <div class="col-md-4">
           <label class="pr-label">New Password</label>
           <div class="pr-input-group">
             <input id="memberNewPasswordInput" type="password" name="new_password" class="pr-input" required>
@@ -90,7 +96,7 @@
             </button>
           </div>
         </div>
-        <div class="col-md-6">
+        <div class="col-md-4">
           <label class="pr-label">Confirm New Password</label>
           <div class="pr-input-group">
             <input id="memberConfirmPasswordInput" type="password" name="confirm_password" class="pr-input" required>
@@ -107,6 +113,47 @@
           Change Password
         </button>
       </div>
+    </form>
+  </div>
+
+  <!-- Personal data (data protection rights) -->
+  <div class="pr-card mt-3" id="my-personal-data">
+    <div class="pr-section-title">
+      <svg class="pr-icon-svg" viewBox="0 0 24 24" fill="none" stroke="#667eea" stroke-width="2">
+        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+      </svg>
+      My Personal Data
+    </div>
+    <p style="font-size:0.88rem;color:#4a5568;line-height:1.6;">
+      Read how the church uses your data in the <a href="{% url 'privacy_notice' %}" target="_blank" rel="noopener">privacy notice</a>.
+      {% if member_account.privacy_consent_at %}You agreed to it on {{ member_account.privacy_consent_at|date:"j F Y" }}.{% endif %}
+      You can download a copy of everything the system holds about you, or ask the church office to correct or delete it.
+    </p>
+    <a class="pr-btn-outline d-inline-flex mb-3" href="{% url 'member_data_download' %}">
+      <svg class="pr-icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+      Download my data
+    </a>
+    <form method="post" action="{% url 'member_data_request' %}">
+      {% csrf_token %}
+      <div class="row g-3">
+        <div class="col-md-4">
+          <label class="pr-label" for="dataRequestKind">I would like the office to</label>
+          <select id="dataRequestKind" name="kind" class="pr-input" required>
+            <option value="correct">Correct my data</option>
+            <option value="delete">Delete my data</option>
+            <option value="other">Answer a question about my data</option>
+          </select>
+        </div>
+        <div class="col-md-8">
+          <label class="pr-label" for="dataRequestDetails">Details</label>
+          <textarea id="dataRequestDetails" name="details" class="pr-input" rows="2" maxlength="1000" required
+                    placeholder="What should change, or what would you like to know?"></textarea>
+        </div>
+      </div>
+      <p style="font-size:0.78rem;color:#718096;margin:0.6rem 0 0.8rem 0;">
+        Completed baptism, dedication and marriage records are permanent church registers: mistakes in them are corrected, but they are not deleted.
+      </p>
+      <button class="pr-btn-primary" type="submit">Send request to the office</button>
     </form>
   </div>
 
@@ -231,7 +278,7 @@
               <div class="row g-3">
                 <div class="col-md-6">
                   <label class="pr-label">Phone</label>
-                  <input type="text" name="phone" class="pr-input" value="{{ person.phone|default:'' }}" data-contact-owner="me">
+                  <input type="text" name="phone" class="pr-input" value="{{ person.phone|phone|default:'' }}" data-contact-owner="me">
                 </div>
                 <div class="col-md-6">
                   <label class="pr-label">Email</label>

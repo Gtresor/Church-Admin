@@ -20,9 +20,15 @@
   </div>
 </div>
 
+{% if read_only %}
+<div class="pg-card mb-3" style="border-left:4px solid #94a3b8;background:#f8fafc;">
+  <span style="font-size:0.88rem;color:#475569;">{{ read_only }}</span>
+</div>
+{% endif %}
+
 {% if session.status == 'Cancelled' %}
   <div class="pg-card mb-3"><p class="mb-0" style="color:#718096;">This session was cancelled.</p></div>
-{% elif session.status == 'Scheduled' and not session.started_at %}
+{% elif session.status == 'Scheduled' and not session.started_at and is_open %}
   <div class="pg-card mb-3 d-flex justify-content-between align-items-center flex-wrap gap-2" style="border-left:4px solid #667eea;">
     <span style="font-size:0.92rem;">This session has not been opened yet.</span>
     <form method="post">{% csrf_token %}<button class="pg-btn-primary" name="action" value="start">Open session</button></form>
